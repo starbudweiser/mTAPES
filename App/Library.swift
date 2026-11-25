@@ -178,7 +178,7 @@ struct LibraryView: View {
                 HStack(spacing: Socle.M.space2) {
                     ForEach(Destination.allCases, id: \.self) { d in
                         Button(L.t("lib.export." + d.rawValue)) { export(item, d) }
-                            .buttonStyle(SocleButtonStyle(.primary, height: 30)).fixedSize().disabled(busy.contains(item.id) || item.state != "complete")
+                            .buttonStyle(SocleButtonStyle(d == .plain ? .success : .primary, height: 30)).fixedSize().disabled(busy.contains(item.id) || item.state != "complete")
                     }
                 }
                 if busy.contains(item.id) { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L.t("lib.exporting")).socle(Socle.T.meta).foregroundStyle(Socle.C.textMuted) } }

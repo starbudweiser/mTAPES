@@ -435,7 +435,7 @@ private struct DoneBody: View {
                         GridRow {
                             ForEach(Array(Destination.allCases[i..<min(i + 2, Destination.allCases.count)]), id: \.self) { d in
                                 Button(L.t("lib.export." + d.rawValue)) { export(d) }
-                                    .buttonStyle(SocleButtonStyle(.primary, height: 32)).frame(maxWidth: .infinity).disabled(busy)
+                                    .buttonStyle(SocleButtonStyle(d == .plain ? .success : .primary, height: 32)).frame(maxWidth: .infinity).disabled(busy)
                             }
                         }
                     }

@@ -101,6 +101,8 @@ enum Socle {
         /// Fond opaque d'un badge ou d'un encart de réussite.
         static let successBg = dynamic(dark: (0.0784, 0.2235, 0.1216, 1), light: (0.8627, 0.9882, 0.9059, 1))
         /// Contour d'un encart de réussite.
+        /// Fond plein d'un bouton « réussite » (capture simple), texte blanc par-dessus : 4,6:1 en sombre.
+        static let successFill = dynamic(dark: (0.0941, 0.4510, 0.2392, 1), light: (0.0824, 0.5020, 0.2392, 1))
         static let successBorder = dynamic(dark: (0.1333, 0.7725, 0.3686, 1), light: (0.0863, 0.6392, 0.2902, 1))
         /// Texte dans un encart de réussite, sur success-bg.
         static let successSoft = dynamic(dark: (0.5255, 0.9373, 0.6745, 1), light: (0.0784, 0.3255, 0.1765, 1))
@@ -490,7 +492,7 @@ struct SocleChip: View {
 
 /// Boutons plats Socle : aplat de couleur, aucun contour, aucun relief ; focus clavier 2 px.
 struct SocleButtonStyle: ButtonStyle {
-    enum Variant { case primary, action, secondary, tertiary }
+    enum Variant { case primary, action, secondary, tertiary, success }
     let variant: Variant
     var height: CGFloat = Socle.M.sizeControlLg
 
@@ -512,7 +514,7 @@ struct SocleButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .socle(variant == .action ? Socle.T.buttonLg : (variant == .primary ? Socle.T.buttonFlow : Socle.T.button))
+                .socle(variant == .action ? Socle.T.buttonLg : (variant == .primary || variant == .success ? Socle.T.buttonFlow : Socle.T.button))
                 .foregroundStyle(foreground)
                 .padding(.horizontal, Socle.M.space4)
                 .frame(maxWidth: .infinity, minHeight: height)
@@ -526,6 +528,7 @@ struct SocleButtonStyle: ButtonStyle {
         private var foreground: Color {
             switch variant {
             case .primary: Socle.C.onAccentFill
+            case .success: Color.white
             case .action: Socle.C.onAction
             case .secondary, .tertiary: Socle.C.textStrong
             }
@@ -539,6 +542,7 @@ struct SocleButtonStyle: ButtonStyle {
             case .action: return pressed ? Socle.C.actionPressed : hovered ? Socle.C.actionHover : Socle.C.action
             case .secondary: return pressed ? Socle.C.controlPressed : hovered ? Socle.C.controlHover : Socle.C.control
             case .tertiary: return pressed ? Socle.C.controlPressed : hovered ? Socle.C.controlStrong : .clear
+            case .success: return Socle.C.successFill.opacity(pressed ? 0.8 : hovered ? 0.9 : 1)
             }
         }
     }
