@@ -299,6 +299,15 @@ public enum Finisher {
         return Planner.plan(.init(meta: meta, events: events), preset: preset, ratio: ratio)
     }
 
+    /// Capture simple : l'image de la prise telle quelle (taille et cadence d'origine), le curseur sans effet, aucun zoom, accéléré ni légende.
+    public static func plainSpec(_ package: TapePackage) throws -> FinishingSpec {
+        let meta = try package.readMeta()
+        var spec = FinishingSpec(preset: FinishingPreset.plain.rawValue, fps: max(1, min(60, meta.maxFPS)),
+                                 canvas: FinishingPreset.plain.canvas, cursor: .init(show: true, sizePercent: 100, smoothing: 0, ripple: false))
+        spec.canvas.width = meta.width; spec.canvas.height = meta.height
+        return spec
+    }
+
     public static func save(_ spec: FinishingSpec, to package: TapePackage) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

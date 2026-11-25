@@ -163,7 +163,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: Socle.M.space4) {
                 Text(item.name).socle(Socle.T.heading).foregroundStyle(Socle.C.textStrong).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: Socle.M.space1_5) {
-                    fact(L.t("lib.src"), item.sourceKind == "display" ? L.t("lib.src.display") : L.t("lib.src.window", item.windowTitle.isEmpty ? "—" : item.windowTitle))
+                    fact(L.t("lib.src"), item.sourceKind == "display" ? L.t("lib.src.display") : item.sourceKind == "zone" ? L.t("rec.zone") : L.t("lib.src.window", item.windowTitle.isEmpty ? "—" : item.windowTitle))
                     fact(L.t("lib.duration"), AppModel.clock(item.seconds))
                     fact(L.t("lib.size"), AppModel.megabytes(item.rawBytes))
                     fact(L.t("lib.color"), item.color == "p3" ? "Display P3" : "sRGB")

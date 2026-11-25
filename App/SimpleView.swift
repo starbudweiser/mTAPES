@@ -221,10 +221,18 @@ private struct IdleBody: View {
                 Button { model.kind = .window } label: {
                     BigTile(symbol: "macwindow", title: L.t("target.window"), selected: model.kind == .window)
                 }.buttonStyle(.plain)
-                BigTile(symbol: "rectangle.dashed", title: L.t("target.zone"), subtitle: L.t("target.zone.soon"), disabled: true)
+                Button { model.pickZone() } label: {
+                    BigTile(symbol: "rectangle.dashed", title: L.t("target.zone"), selected: model.kind == .zone)
+                }.buttonStyle(.plain)
             }
 
             if model.kind == .window { windowPicker }
+            if model.kind == .zone { zonePanel }
+
+            VStack(alignment: .leading, spacing: Socle.M.space1) {
+                SwitchRow(title: L.t("main.simple"), isOn: $model.simpleCapture)
+                Text(L.t("main.simple.hint")).socle(Socle.T.meta).foregroundStyle(Socle.C.textSubtle).fixedSize(horizontal: false, vertical: true)
+            }
 
             SoundPanel(model: model, monitor: model.micMonitor)
 
@@ -243,6 +251,16 @@ private struct IdleBody: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var zonePanel: some View {
+        HStack {
+            Text(model.zone.map { L.t("zone.size", "\(Int($0.rect.width))", "\(Int($0.rect.height))") } ?? L.t("zone.none"))
+                .socle(Socle.T.body).foregroundStyle(Socle.C.textMuted)
+            Spacer()
+            Button(L.t("zone.change")) { model.pickZone() }.buttonStyle(SocleButtonStyle(.tertiary, height: 28)).fixedSize()
+                .padding(.trailing, -Socle.M.space4)                           // le texte s'aligne sur la marge droite
         }
     }
 
@@ -370,7 +388,35 @@ private struct DoneBody: View {
         }
     }
 
+    private func plainBody(_ p: AppModel.PlainCapture) -> some View {
+        VStack(alignment: .leading, spacing: Socle.M.space5) {
+            HStack(spacing: Socle.M.space2) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Socle.C.success)
+                Text(L.t("done.plain.title")).socle(Socle.T.heading).foregroundStyle(Socle.C.textStrong)
+            }
+            Text("\(AppModel.clock(p.seconds)) · \(String(format: "%.1f", locale: L.locale, p.megabytes)) \(L.t("unit.mb"))")
+                .socle(Socle.T.stat).foregroundStyle(Socle.C.accentText)
+            Text(p.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                .socle(Socle.T.mono).foregroundStyle(Socle.C.textMuted).fixedSize(horizontal: false, vertical: true)
+            if let why = model.systemStop { Note(text: L.t("done.stoppedby." + why)) }
+            VStack(spacing: Socle.M.space2) {
+                Button(L.t("btn.open")) { NSWorkspace.shared.open(p.url) }
+                    .buttonStyle(SocleButtonStyle(.primary, height: 32)).frame(maxWidth: .infinity)
+                HStack(spacing: Socle.M.space2) {
+                    Button(L.t("btn.reveal")) { NSWorkspace.shared.activateFileViewerSelecting([p.url]) }
+                        .buttonStyle(SocleButtonStyle(.secondary)).frame(maxWidth: .infinity)
+                    Button(L.t("btn.again")) { model.reset() }
+                        .buttonStyle(SocleButtonStyle(.secondary)).frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
     var body: some View {
+        if let p = model.plain { plainBody(p) } else { filmBody }
+    }
+
+    private var filmBody: some View {
         VStack(alignment: .leading, spacing: Socle.M.space5) {
             HStack(spacing: Socle.M.space2) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Socle.C.success)
@@ -384,10 +430,14 @@ private struct DoneBody: View {
             Note(text: L.t("done.note"))
             VStack(alignment: .leading, spacing: Socle.M.space2) {
                 Text(L.t("done.make")).socle(Socle.T.label).foregroundStyle(Socle.C.textMuted)
-                HStack(spacing: Socle.M.space2) {
-                    ForEach(Destination.allCases, id: \.self) { d in
-                        Button(L.t("lib.export." + d.rawValue)) { export(d) }
-                            .buttonStyle(SocleButtonStyle(.primary, height: 32)).disabled(busy)
+                Grid(horizontalSpacing: Socle.M.space2, verticalSpacing: Socle.M.space2) {
+                    ForEach(Array(stride(from: 0, to: Destination.allCases.count, by: 2)), id: \.self) { i in
+                        GridRow {
+                            ForEach(Array(Destination.allCases[i..<min(i + 2, Destination.allCases.count)]), id: \.self) { d in
+                                Button(L.t("lib.export." + d.rawValue)) { export(d) }
+                                    .buttonStyle(SocleButtonStyle(.primary, height: 32)).frame(maxWidth: .infinity).disabled(busy)
+                            }
+                        }
                     }
                 }
                 Group {

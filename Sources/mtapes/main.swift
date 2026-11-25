@@ -95,7 +95,7 @@ mtapes <commande>
   bench  [cible] --seconds N     enregistre et mesure : processeur, images, poids, délais (--keep garde la prise, --quality mesure SSIM/PSNR)
   encode-bench --input F.mov     réencode une séquence source avec un profil et mesure poids, vitesse, SSIM, PSNR
   finish TAPE [--preset readme|release|short] [--ratio 9:16]   calcule le calque de finition (zooms, temps morts, légendes)
-  export TAPE --dest readme|release|short [--target MO]         rend le film (MP4) ou le GIF léger
+  export TAPE --dest readme|release|short|plain [--target MO]   rend le film (MP4), le GIF léger ou la capture simple (MP4 sans effets)
   mcp [--dev]                    serveur MCP (stdio) : transmet les outils tapes_* à l'appli mTAPES (pilotage par IA activé dans son menu)
   info   CHEMIN.tape             affiche les métadonnées d'une prise
 cible : --display N | --window ID | --app BUNDLE | --zone x,y,l,h   (par défaut : écran principal)
@@ -164,7 +164,7 @@ func run() async {
     case "export":
         guard let path = rest.positional.first else { fail("export attend le chemin d'une prise .tape") }
         let lastPct = Box(-1)
-        guard let dest = Destination(rawValue: rest.options["dest"] ?? "release") else { fail("--dest : readme, release ou short") }
+        guard let dest = Destination(rawValue: rest.options["dest"] ?? "release") else { fail("--dest : readme, release, short ou plain") }
         do {
             let package = TapePackage(url: URL(fileURLWithPath: path))
             let result = try await Exporter.export(package, destination: dest, targetMegabytes: rest.options["target"].flatMap { Double($0) },

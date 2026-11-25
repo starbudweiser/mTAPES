@@ -81,10 +81,10 @@ public struct MCPCore: Sendable {
                 "cursor": ["type": "object", "properties": ["show": ["type": "boolean"], "ripple": ["type": "boolean"], "size_percent": ["type": "number"]]],
              ], required: ["tape_path"])],
             ["name": "tapes_export",
-             "description": "Render the finished demo. destination: readme = light GIF (about 960 px, under 9.5 MB) for a README; release = 1920x1080 MP4 for a GitHub release; short = vertical 1080x1920 MP4 for social networks. Takes about the length of the video to render; returns the file path, size and duration.",
+             "description": "Render the finished demo. destination: readme = light GIF (about 960 px, under 9.5 MB) for a README; release = 1920x1080 MP4 for a GitHub release; short = vertical 1080x1920 MP4 for social networks; plain = simple capture, the take as is (original size, no zoom, no speed-up, no frame) as MP4. Takes about the length of the video to render; returns the file path, size and duration.",
              "inputSchema": schema([
                 "tape_path": ["type": "string"],
-                "destination": ["type": "string", "enum": ["readme", "release", "short"]],
+                "destination": ["type": "string", "enum": ["readme", "release", "short", "plain"]],
                 "target_megabytes": ["type": "number", "description": "Aim for this file size (default 9.5 for readme, automatic otherwise)."],
              ], required: ["tape_path", "destination"])],
             ["name": "tapes_list",
@@ -203,7 +203,7 @@ public struct MCPCore: Sendable {
                 out["warnings"] = warnings
                 return (json(out), false, [])
             }
-            guard let dest = Destination(rawValue: arguments["destination"] as? String ?? "") else { return ("destination must be readme, release or short.", true, []) }
+            guard let dest = Destination(rawValue: arguments["destination"] as? String ?? "") else { return ("destination must be readme, release, short or plain.", true, []) }
             let target = (arguments["target_megabytes"] as? NSNumber)?.doubleValue
             let result = try await Exporter.export(package, destination: dest, targetMegabytes: target)
             return (json(["path": result.path, "format": result.format, "size": "\(result.width)x\(result.height)", "duration_s": result.durationSeconds,

@@ -99,6 +99,7 @@ public enum FinishingPreset: String, CaseIterable {
     case readme      // page de présentation GitHub : 16:9, 1280 × 720, GIF léger ou MP4
     case release     // publication d'une version : 16:9, 1920 × 1080, MP4
     case short       // vidéo verticale pour les réseaux : 9:16, 1080 × 1920, MP4
+    case plain       // capture simple : taille d'origine de la prise, ni zoom, ni accéléré, ni cadre (le cadre réel est calculé par `Finisher.plainSpec`)
 
     public var canvas: FinishingSpec.Canvas {
         let top = [0.23, 0.17, 0.42], bottom = [0.12, 0.31, 0.48]       // violet vers bleu, comme les maquettes
@@ -106,6 +107,7 @@ public enum FinishingPreset: String, CaseIterable {
         case .readme: return .init(width: 1280, height: 720, fill: false, marginPercent: 5, cornerRadius: 12, shadow: true, backgroundTop: top, backgroundBottom: bottom)
         case .release: return .init(width: 1920, height: 1080, fill: false, marginPercent: 5, cornerRadius: 18, shadow: true, backgroundTop: top, backgroundBottom: bottom)
         case .short: return .init(width: 1080, height: 1920, fill: true, marginPercent: 4, cornerRadius: 28, shadow: true, backgroundTop: top, backgroundBottom: bottom)
+        case .plain: return .init(width: 1920, height: 1080, fill: false, marginPercent: 0, cornerRadius: 0, shadow: false, backgroundTop: [0, 0, 0], backgroundBottom: [0, 0, 0])
         }
     }
     public var fps: Int { self == .readme ? 30 : 60 }

@@ -22,12 +22,14 @@ final class AppModel: ObservableObject {
         case failed(String)
     }
 
-    enum Kind { case screen, window }
+    enum Kind { case screen, window, zone }
 
     @Published var phase: Phase = .idle
     @Published var kind: Kind = .screen
     @Published var windows: [TargetInfo] = []
     @Published var selectedWindow: UInt32?
+    /// Zone tracée à l'écran (pour « Une zone ») ; non conservée d'un lancement à l'autre, les écrans pouvant changer.
+    @Published var zone: ZoneSelection?
     @Published var elapsed: TimeInterval = 0
     @Published var screenAllowed = Permissions.screenRecording
     /// Problème signalé par le moteur pendant la prise (flux coupé, plus d'images) ; texte déjà traduit.
@@ -49,6 +51,13 @@ final class AppModel: ObservableObject {
     @Published var recordSystemAudio: Bool = UserDefaults.standard.bool(forKey: "recordSystemAudio") {
         didSet { UserDefaults.standard.set(recordSystemAudio, forKey: "recordSystemAudio") }
     }
+    /// Capture simple : à l'arrêt, un seul fichier vidéo sans effets (taille d'origine, ni zoom ni accéléré ni cadre), prêt tout de suite.
+    @Published var simpleCapture: Bool = UserDefaults.standard.bool(forKey: "simpleCapture") {
+        didSet { UserDefaults.standard.set(simpleCapture, forKey: "simpleCapture") }
+    }
+    struct PlainCapture { var url: URL; var megabytes: Double; var seconds: Double }
+    @Published var plain: PlainCapture?
+    private var currentOrigin = "manual"
     @Published var colorP3: Bool = UserDefaults.standard.bool(forKey: "colorP3") {
         didSet { UserDefaults.standard.set(colorP3, forKey: "colorP3") }
     }
@@ -107,13 +116,24 @@ final class AppModel: ObservableObject {
     var isBusy: Bool { phase == .starting || phase == .recording || phase == .finishing }
 
     /// « Une fenêtre » sans fenêtre choisie : on ne filme jamais l'écran entier à la place.
-    var canRecord: Bool { !(kind == .window && selectedWindow == nil) }
+    var canRecord: Bool { !(kind == .window && selectedWindow == nil) && !(kind == .zone && zone == nil) }
 
     var recordingLabel: String {
         if kind == .window, let w = windows.first(where: { $0.id == selectedWindow }) {
             return L.t("rec.window", w.app ?? w.title)
         }
+        if kind == .zone { return L.t("rec.zone") }
         return L.t("rec.screen")
+    }
+
+    /// Voile de sélection sur les écrans ; annuler sans zone déjà choisie ramène à « Tout l'écran ».
+    func pickZone() {
+        guard !isBusy, !ZonePicker.shared.isPicking else { return }
+        kind = .zone
+        ZonePicker.shared.pick(hint: L.t("zone.hint")) { [weak self] selection in
+            guard let self else { return }
+            if let selection { self.zone = selection } else if self.zone == nil { self.kind = .screen }
+        }
     }
 
     // MARK: Cibles
@@ -149,10 +169,16 @@ final class AppModel: ObservableObject {
         stopWhenStarted = false
         systemStop = nil
         phase = .starting                              // posé avant toute attente : un second déclenchement est ignoré
-        let target: CaptureTarget = (kind == .window && selectedWindow != nil) ? .window(id: selectedWindow!) : .display(index: nil)
+        let kindNow = kind, windowNow = selectedWindow, zoneNow = zone
         Task { [weak self] in
             guard let self else { return }
             do {
+                var target: CaptureTarget = (kindNow == .window && windowNow != nil) ? .window(id: windowNow!) : .display(index: nil)
+                if kindNow == .zone, let z = zoneNow {
+                    let content = try await TargetCatalog.content()
+                    guard let i = content.displays.firstIndex(where: { $0.displayID == z.displayID }) else { throw EngineError.targetNotFound("écran") }
+                    target = .zone(displayIndex: i + 1, rect: z.rect)
+                }
                 try await beginTake(target: target, origin: "manual", client: nil, name: nil, profile: .balanced, maxSeconds: nil, system: recordSystemAudio, mic: recordMic, micDevice: recordMic ? micDeviceID : nil, color: colorP3 ? .p3 : .srgb)
             } catch {
                 screenAllowed = Permissions.screenRecording
@@ -169,6 +195,7 @@ final class AppModel: ObservableObject {
         let base = name?.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60).description
         options.name = "\(base?.isEmpty == false ? base! : L.t("take.name")) \(f.string(from: Date()))"
         options.origin = origin
+        currentOrigin = origin
         options.client = client
         options.profile = profile
         let s = try await Recorder.start(target: target, options: options, outputDirectory: Self.outputDirectory)
@@ -236,6 +263,15 @@ final class AppModel: ObservableObject {
             let summary = TapeSummary(url: package.url, seconds: meta.durationSeconds, bytes: meta.stats.bytes,
                                       frames: meta.stats.framesWritten, dropped: meta.stats.framesDropped)
             lastSummary = summary
+            plain = nil
+            if simpleCapture, currentOrigin == "manual" {
+                let r = try await Exporter.export(package, destination: .plain)
+                let stem = package.url.deletingPathExtension().lastPathComponent
+                var dest = Self.outputDirectory.appendingPathComponent(stem + ".mp4"), n = 2
+                while FileManager.default.fileExists(atPath: dest.path) { dest = Self.outputDirectory.appendingPathComponent("\(stem) \(n).mp4"); n += 1 }
+                try FileManager.default.moveItem(at: URL(fileURLWithPath: r.path), to: dest)
+                plain = PlainCapture(url: dest, megabytes: r.megabytes, seconds: r.durationSeconds)
+            }
             unseen = true
             phase = .done(summary)
             return .success(summary)
@@ -264,7 +300,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func reset() { phase = .idle }
+    func reset() { phase = .idle; plain = nil }
     func markSeen() { unseen = false }
 
     private func fail(_ error: Error) {

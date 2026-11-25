@@ -14,7 +14,7 @@ mTAPES is made by Starbudweiser & Claude Code (Anthropic). Part of the **DESKTOP
 
 **Version 1.0.1.** A menu-bar app for macOS 15+ on Apple Silicon (Screen Recording permission), signed and notarized, with automatic updates (a daily check of the GitHub releases, signature and bundle-id verification, never while recording or exporting; switch off or check by hand in the menu-bar item *Check for Updates…*). Install: download `mTAPES-<version>-macOS-arm64.zip` from the [Releases page](https://github.com/starbudweiser/mTAPES/releases/latest), unzip, and move mTAPES.app to Applications.
 
-- **Record**: a screen, a window (even covered, even moved while recording), an application or a zone (shortcut ⌥⌘R); saves a `.tape` take in `~/Movies/mTAPES`. A take stops cleanly when the Mac sleeps, the screen locks or the screen resolution changes.
+- **Record**: a screen, a window (even covered, even moved while recording), an application or a zone drawn on screen (shortcut ⌥⌘R). **Simple capture** switch: on stop you get a single video file straight away, no editing; saves a `.tape` take in `~/Movies/mTAPES`. A take stops cleanly when the Mac sleeps, the screen locks or the screen resolution changes.
 - **Sound**: the Mac's sound and/or the microphone, recorded as separate tracks; kept at normal speed in the film (sped-up parts are muted, so a voice is never distorted), with a gain per track.
 - **Colour**: sRGB (default, right for the web and GIFs) or Display P3 end to end (capture, take, render, MP4 tags). HDR screens are filmed in SDR on purpose.
 - **Finish**: automatic zooms, sped-up dead time, captions, smoothed cursor, frame and background; exports GIF (README), MP4 1080p (release) and vertical MP4 (short).
@@ -37,7 +37,7 @@ It is **off by default**: tick **AI control** in the mTAPES menu-bar menu (the i
 - **One-click connection**: *AI control…* detects Claude Code, Claude Desktop, Cursor, Codex and Gemini CLI and connects them (your existing configuration is backed up and kept). Or by hand: `claude mcp add mtapes -- "/Applications/mTAPES.app/Contents/MacOS/mtapes-cli" mcp`.
 - **Clients without a command line** can use the optional local HTTP server (`http://127.0.0.1:47321/mcp`, bearer token, this computer only).
 - **Tools**: `tapes_list_targets`, `tapes_start` (screen, one window even if covered, one app, or a zone; optional `audio` = system / mic / both and `color` = srgb / p3), `tapes_mark` (click, type, scroll, key, chapter, with position and a human label; `space=window` for window-relative positions), `tapes_status`, `tapes_stop`, `tapes_list`,
-  `tapes_finish` (plan zooms on the marked actions, speed up dead time, caption from your labels) and `tapes_export` (`readme` = light GIF, `release` = 1080p MP4, `short` = vertical 9:16 MP4).
+  `tapes_finish` (plan zooms on the marked actions, speed up dead time, caption from your labels) and `tapes_export` (`readme` = light GIF, `release` = 1080p MP4, `short` = vertical 9:16 MP4, `plain` = simple capture: the take as is, original size, no zoom, no speed-up, no frame, high-quality HEVC).
 - Screen commands go to the app (which holds the Screen Recording permission) over a private Unix socket (mode 600, same user only); finishing and export run in the MCP process, one render at a time. A take also stops by itself after `max_seconds` (default 600).
 - Tests: `tests/mcp_e2e.py` (a real take driven over MCP, finished and exported).
 

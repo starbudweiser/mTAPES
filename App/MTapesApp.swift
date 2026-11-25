@@ -184,12 +184,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "recording": model.phase = .recording; model.elapsed = 42
         case "done":
             model.phase = .done(.init(url: URL(fileURLWithPath: NSHomeDirectory() + "/Movies/mTAPES/Prise 2026-11-15 10.42.00.tape"), seconds: 72, bytes: 14_300_000, frames: 1860, dropped: 0))
+        case "doneplain":
+            model.phase = .done(.init(url: URL(fileURLWithPath: NSHomeDirectory() + "/Movies/mTAPES/Prise 2026-11-15 10.42.00.tape"), seconds: 72, bytes: 14_300_000, frames: 1860, dropped: 0))
+            model.plain = .init(url: URL(fileURLWithPath: NSHomeDirectory() + "/Movies/mTAPES/Prise 2026-11-15 10.42.00.mp4"), megabytes: 38.4, seconds: 72)
         case "failed": model.phase = .failed(AppModel.explain(EngineError.screenRecordingDenied))
         case "problem": model.phase = .recording; model.elapsed = 95; model.problem = AppModel.describe(.noFrames)
         case "perm": model.screenAllowed = false
         default: break
         }
         if opt("--kind") == "window" { model.kind = .window }
+        if opt("--kind") == "zone" { model.kind = .zone; model.zone = ZoneSelection(displayID: 0, rect: CGRect(x: 100, y: 100, width: 1280, height: 720)) }
         let scheme = opt("--scheme") ?? "dark"
         Socle.apply(scheme == "light" ? .light : .dark)
         if opt("--view") == "setup" || opt("--view") == "library" {

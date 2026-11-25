@@ -4,7 +4,7 @@ import Foundation
 // Export : le calque de finition rendu en MP4 (H.264, débit réglé pour viser un poids) ou en GIF léger.
 
 public enum Destination: String, CaseIterable {
-    case readme, release, short
+    case readme, release, short, plain
 
     public var preset: FinishingPreset { FinishingPreset(rawValue: rawValue)! }
     public var fileName: String {
@@ -12,6 +12,7 @@ public enum Destination: String, CaseIterable {
         case .readme: return "readme.gif"
         case .release: return "release_1080p.mp4"
         case .short: return "short_9x16.mp4"
+        case .plain: return "capture.mp4"
         }
     }
     public var isGIF: Bool { self == .readme }
@@ -48,6 +49,7 @@ public enum Exporter {
         // Calque : celui qui est donné, sinon celui de la prise s'il vise la même destination (retouches conservées, cadre adapté à la destination), sinon un calque neuf.
         let finishing: FinishingSpec
         if let spec { finishing = spec }
+        else if destination == .plain { finishing = try Finisher.plainSpec(package) }
         else if let saved = (try? Data(contentsOf: package.finishingURL)).flatMap({ try? JSONDecoder().decode(FinishingSpec.self, from: $0) }) { finishing = saved.adapted(to: destination.preset) }
         else { finishing = try Finisher.plan(package, preset: destination.preset) }
         let outDir = outputDirectory ?? package.exportsURL
@@ -102,8 +104,9 @@ public enum Exporter {
         }
 
         let pixels = Double(spec.canvas.width * spec.canvas.height)
-        var bitrate = pixels * Double(spec.fps) * 0.045                          // débit par défaut, plafonné ensuite
-        bitrate = min(12_000_000, max(800_000, bitrate))
+        let plain = spec.preset == FinishingPreset.plain.rawValue                  // capture simple : taille d'origine, donc débit plus généreux
+        var bitrate = pixels * Double(spec.fps) * (plain ? 0.06 : 0.045)         // débit par défaut, plafonné ensuite
+        bitrate = min(plain ? 40_000_000 : 12_000_000, max(800_000, bitrate))
         if let mb = targetMegabytes, built.duration > 0 { bitrate = max(300_000, mb * 8_000_000 * 0.92 / built.duration) }
 
         let writer = try AVAssetWriter(url: url, fileType: .mp4)
@@ -113,6 +116,10 @@ public enum Exporter {
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: Int(bitrate), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                                               AVVideoMaxKeyFrameIntervalKey: spec.fps * 2, AVVideoExpectedSourceFrameRateKey: spec.fps],
         ]
+        if plain {                                                               // capture simple : HEVC en qualité constante élevée, au plus près du brut
+            videoSettings[AVVideoCodecKey] = AVVideoCodecType.hevc
+            videoSettings[AVVideoCompressionPropertiesKey] = [AVVideoQualityKey: 0.92, AVVideoMaxKeyFrameIntervalKey: spec.fps * 2, AVVideoExpectedSourceFrameRateKey: spec.fps]
+        }
         if outputP3 { videoSettings[AVVideoColorPropertiesKey] = VideoWriter.p3Tags }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         input.expectsMediaDataInRealTime = false
