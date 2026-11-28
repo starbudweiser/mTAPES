@@ -293,9 +293,9 @@ public enum Finisher {
         let events = AIPointer.prepare(package).events
         let screen = ScreenActivity(rawURL: package.rawURL)
         var spec = Planner.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), preset: preset, ratio: ratio)
-        // Pointeur : celui déjà choisi pour cette prise, sinon celui choisi pour toutes les prises.
+        // Un pointeur choisi pour cette prise est gardé ; sinon rien n'est figé : celui de toutes les prises s'applique au rendu (CursorDefaults.effective).
         let saved = (try? Data(contentsOf: package.finishingURL)).flatMap { try? JSONDecoder().decode(FinishingSpec.self, from: $0) }?.cursor
-        if let saved, saved.style != nil { spec.cursor = saved } else if let d = CursorDefaults.load() { spec.cursor = d }
+        if let saved, saved.style != nil { spec.cursor = saved }
         return spec
     }
 
@@ -383,7 +383,9 @@ public enum Finisher {
         return mix
     }
 
-    static func build(_ package: TapePackage, spec: FinishingSpec, withAudio: Bool = true) async throws -> Built {
+    static func build(_ package: TapePackage, spec requested: FinishingSpec, withAudio: Bool = true) async throws -> Built {
+        var spec = requested
+        if spec.preset != FinishingPreset.plain.rawValue { spec.cursor = CursorDefaults.effective(spec.cursor) }
         let meta = try package.readMeta()
         let (events, pointer, synthetic) = AIPointer.prepare(package)
 

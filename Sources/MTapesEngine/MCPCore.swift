@@ -111,7 +111,7 @@ public struct MCPCore: Sendable {
             let params = message["params"] as? [String: Any]
             let version = params?["protocolVersion"] as? String ?? "2025-03-26"
             if let info = params?["clientInfo"] as? [String: Any], let n = info["name"] as? String, !n.isEmpty { clientName = n }
-            return reply(["protocolVersion": version, "capabilities": ["tools": [String: Any](), "prompts": [String: Any]()],
+            return reply(["protocolVersion": version, "capabilities": ["tools": ["listChanged": true], "prompts": [String: Any]()],
                           "serverInfo": ["name": "mtapes", "version": "1.2.0"], "instructions": Self.instructions])
         case "ping":
             return reply([:])

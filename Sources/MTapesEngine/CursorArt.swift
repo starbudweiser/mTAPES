@@ -192,6 +192,14 @@ public enum CursorDefaults {
     public static func load() -> FinishingSpec.Cursor? { url().flatMap { load(from: $0) } }
     public static func save(_ c: FinishingSpec.Cursor) throws { if let u = url() { try save(c, to: u) } }
 
+    /// Pointeur réellement rendu : celui de la prise s'il a été choisi, sinon celui de toutes les prises (un pointeur masqué le reste).
+    public static func effective(_ c: FinishingSpec.Cursor) -> FinishingSpec.Cursor { effective(c, default: load()) }
+    static func effective(_ c: FinishingSpec.Cursor, default d: FinishingSpec.Cursor?) -> FinishingSpec.Cursor {
+        guard c.style == nil, var d else { return c }
+        d.show = d.show && c.show
+        return d
+    }
+
     static func load(from u: URL) -> FinishingSpec.Cursor? { (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(FinishingSpec.Cursor.self, from: $0) } }
     static func save(_ c: FinishingSpec.Cursor, to u: URL) throws {
         try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

@@ -117,7 +117,9 @@ public enum Montage {
             }
             spec.captions.sort { $0.t0 < $1.t0 }
         }
-        if let cur = arguments["cursor"] as? [String: Any] {
+        if let cur = arguments["cursor"] as? [String: Any], !cur.isEmpty {
+            spec.cursor = CursorDefaults.effective(spec.cursor)                  // l'IA retouche le pointeur de l'utilisateur ; il est dès lors propre à cette prise
+            spec.cursor.style = spec.cursor.styleValue.rawValue
             if let v = cur["show"] as? Bool { spec.cursor.show = v }
             if let v = cur["ripple"] as? Bool { spec.cursor.ripple = v }
             if let v = cur["style"] as? String { if CursorStyle(rawValue: v) != nil { spec.cursor.style = v } else { warnings.append("cursor: unknown style \(v), kept as is.") } }

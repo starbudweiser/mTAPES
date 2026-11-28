@@ -36,6 +36,7 @@ struct SimpleView: View {
         HStack {
             Text(branded: "mTAPES").socle(Socle.T.display).foregroundStyle(Socle.C.textStrong)
             Spacer()
+            Button(L.t("ptr.title")) { openWindow(id: "pointer"); NSApp.activate() }.buttonStyle(SocleButtonStyle(.tertiary, height: 28)).fixedSize()
             if model.mode == .advanced {
                 Button(L.t("lib.title")) { openWindow(id: "library"); NSApp.activate() }.buttonStyle(SocleButtonStyle(.tertiary, height: 28)).fixedSize()
             }

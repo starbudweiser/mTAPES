@@ -323,6 +323,13 @@ final class FinishingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }
         try CursorDefaults.save(c, to: u)
         XCTAssertEqual(CursorDefaults.load(from: u), c)
+        // Le pointeur de toutes les prises vaut pour celles qui n'en ont pas choisi, même déjà montées.
+        var hidden = FinishingSpec.Cursor(); hidden.show = false
+        XCTAssertEqual(CursorDefaults.effective(.init(), default: c), c)
+        XCTAssertFalse(CursorDefaults.effective(hidden, default: c).show)
+        var own = FinishingSpec.Cursor(); own.style = "hand"
+        XCTAssertEqual(CursorDefaults.effective(own, default: c), own)
+        XCTAssertEqual(CursorDefaults.effective(old, default: nil), old)
         XCTAssertNil(CursorDefaults.url())                                            // les essais ne lisent jamais le réglage personnel
     }
 
@@ -336,6 +343,8 @@ final class FinishingTests: XCTestCase {
         XCTAssertEqual(try Finisher.plan(pkg, preset: .short).cursor, spec.cursor)
         let (bad, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["cursor": ["style": "licorne", "color": "vert", "click": "boum"]])
         XCTAssertEqual(bad.cursor, spec.cursor); XCTAssertEqual(warnings.count, 3)
+        let (plain, _) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["captions": [] as [[String: Any]]])
+        XCTAssertEqual(plain.cursor, spec.cursor)                                     // sans consigne, le pointeur de la prise ne bouge pas
     }
 
     func testScreenActivityFindsTheChangedBox() {

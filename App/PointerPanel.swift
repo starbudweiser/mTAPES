@@ -2,8 +2,29 @@ import SwiftUI
 
 // mTAPES — choix du pointeur du film : bibliothèque de formes, couleur, taille, effet de clic, halo et ombre.
 
+/// Fenêtre « Pointeur » : le pointeur de toutes les prises (chaque prise peut garder le sien dans Montage).
+struct PointerWindow: View {
+    @State private var cursor = CursorDefaults.load() ?? FinishingSpec.Cursor()
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Socle.C.bg.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: Socle.M.space4) {
+                Text(branded: "mTAPES").socle(Socle.T.display).foregroundStyle(Socle.C.textStrong)
+                PointerPanel(cursor: cursor, isDefault: true) { c in cursor = c; try? CursorDefaults.save(c) }
+                Text(L.t("ptr.window.hint")).socle(Socle.T.meta).foregroundStyle(Socle.C.textSubtle).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Socle.M.space6)
+        }
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { cursor = CursorDefaults.load() ?? FinishingSpec.Cursor() }      // a pu changer dans Montage
+    }
+}
+
 struct PointerPanel: View {
     let cursor: FinishingSpec.Cursor
+    var isDefault = false                              // fenêtre « Pointeur » : le choix vaut déjà pour toutes les prises
     let set: (FinishingSpec.Cursor) -> Void
     @State private var defaults: FinishingSpec.Cursor? = CursorDefaults.load()
 
@@ -50,7 +71,7 @@ struct PointerPanel: View {
                     SwitchRow(title: L.t("ptr.shadow"), isOn: Binding(get: { cursor.shadow ?? false }, set: { v in change { $0.shadow = v } }))
                 }
             }
-            HStack {
+            if !isDefault { HStack {
                 if defaults == cursor {
                     Text(L.t("ptr.isdefault")).socle(Socle.T.meta).foregroundStyle(Socle.C.textSubtle).frame(height: 28)
                 } else {
@@ -58,7 +79,7 @@ struct PointerPanel: View {
                         .buttonStyle(SocleButtonStyle(.secondary, height: 28)).fixedSize()
                 }
                 Spacer(minLength: 0)
-            }
+            } }
         }
     }
 

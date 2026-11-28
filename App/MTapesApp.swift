@@ -36,6 +36,12 @@ struct MTapesApp: App {
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(CommandLine.arguments.contains("--show-setup") ? .presented : .suppressed)
 
+        Window(L.t("ptr.title"), id: "pointer") {
+            PointerWindow()
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(CommandLine.arguments.contains("--show-pointer") ? .presented : .suppressed)
+
         Window(L.t("lib.title"), id: "library") {
             LibraryView(model: model)
         }
@@ -49,6 +55,7 @@ struct MTapesApp: App {
                 Text(L.t("menu.last", AppModel.clock(last.seconds), AppModel.megabytes(last.bytes)))
             }
             Button(L.t("menu.open")) { openWindow(id: "main"); NSApp.activate() }
+            Button(L.t("menu.pointer")) { openWindow(id: "pointer"); NSApp.activate() }
             Divider()
             if model.mode == .advanced {
                 Button(L.t("menu.library")) { openWindow(id: "library"); NSApp.activate() }
@@ -214,6 +221,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 content = AnyView(l.frame(width: 900, height: 560).environment(\.colorScheme, dark))
             }
             let r = ImageRenderer(content: content); r.scale = 2
+            if let image = r.nsImage, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: path)); print("RENDER OK \(path)")
+            }
+            exit(0)
+        }
+        if opt("--view") == "pointerwindow" {
+            let r = ImageRenderer(content: PointerWindow().environment(\.colorScheme, scheme == "light" ? .light : .dark)); r.scale = 2
             if let image = r.nsImage, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
                 try? png.write(to: URL(fileURLWithPath: path)); print("RENDER OK \(path)")
             }

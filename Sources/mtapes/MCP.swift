@@ -18,10 +18,13 @@ struct MCPServer {
             catch { return .failure(1, "Could not talk to mTAPES: \(error)") }
         }
         let core = MCPCore(backend: backend)
-        var clientName = "unknown"
-        while let line = readLine(strippingNewline: true) {
-            guard !line.isEmpty, let data = line.data(using: .utf8),
-                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+        let reload = SelfReload(), input = LineInput()
+        let inherited = SelfReload.inherited()
+        var clientName = inherited?.client ?? "unknown", initialized = inherited?.initialized ?? false
+        if initialized { print(#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#); fflush(stdout) }      // relancé après une mise à jour : outils à relire
+        while let data = input.next(idle: { reload.reloadIfReplaced(client: clientName, initialized: initialized) }) {
+            guard !data.isEmpty, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if object["method"] as? String == "notifications/initialized" { initialized = true }
             let box = ReplyBox()
             let done = DispatchSemaphore(value: 0)
             let name = clientName
