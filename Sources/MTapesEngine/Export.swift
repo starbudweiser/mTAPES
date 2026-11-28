@@ -50,7 +50,7 @@ public enum Exporter {
         let finishing: FinishingSpec
         if let spec { finishing = spec }
         else if destination == .plain { finishing = try Finisher.plainSpec(package) }
-        else if let saved = (try? Data(contentsOf: package.finishingURL)).flatMap({ try? JSONDecoder().decode(FinishingSpec.self, from: $0) }) { finishing = saved.adapted(to: destination.preset) }
+        else if let saved = (try? Data(contentsOf: package.finishingURL)).flatMap({ try? JSONDecoder().decode(FinishingSpec.self, from: $0) }) { finishing = Finisher.reframed(saved, for: destination.preset, package: package) }
         else { finishing = try Finisher.plan(package, preset: destination.preset) }
         let outDir = outputDirectory ?? package.exportsURL
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)

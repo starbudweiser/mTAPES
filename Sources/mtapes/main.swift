@@ -161,6 +161,15 @@ func run() async {
             print("Calque de finition écrit : \(package.finishingURL.path) (\(spec.zooms.count) zooms, \(spec.speeds.count) temps morts accélérés, \(spec.captions.count) légendes)")
         } catch { fail("\(error)") }
 
+    case "camera":                                // mesures de mouvement du montage enregistré (ou du plan automatique)
+        guard let path = rest.positional.first else { fail("camera attend le chemin d'une prise .tape") }
+        do {
+            let package = TapePackage(url: URL(fileURLWithPath: path))
+            let saved = (try? Data(contentsOf: package.finishingURL)).flatMap { try? JSONDecoder().decode(FinishingSpec.self, from: $0) }
+            let spec = try saved ?? Finisher.plan(package, preset: FinishingPreset(rawValue: rest.options["preset"] ?? "release") ?? .release)
+            printJSON(spec.cameraMetrics(sourceDuration: try package.readMeta().durationSeconds))
+        } catch { fail("\(error)") }
+
     case "export":
         guard let path = rest.positional.first else { fail("export attend le chemin d'une prise .tape") }
         let lastPct = Box(-1)

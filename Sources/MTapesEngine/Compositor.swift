@@ -14,6 +14,7 @@ final class FinishingContext: @unchecked Sendable {
     let source: CGSize                       // pixels de la prise
     let canvas: CGSize
     let timeline: FinishingSpec.Timeline
+    let cameraPath: CameraPath?              // nil : montage ancien (zooms indépendants)
     let screenRect: CGRect                   // zone de la prise dans le canevas (repère Core Image : origine en bas à gauche)
     let pointer: [(t: Double, nx: Double, ny: Double)]
     let clicks: [(t: Double, nx: Double, ny: Double)]
@@ -42,6 +43,9 @@ final class FinishingContext: @unchecked Sendable {
             let w = sourceSize.width * scale, h = sourceSize.height * scale
             screenRect = CGRect(x: avail.midX - w / 2, y: avail.midY - h / 2, width: w, height: h)
         }
+
+        let viewWidth = min(1, Double(screenRect.width / screenRect.height) / Double(sourceSize.width / sourceSize.height))
+        cameraPath = spec.camera == nil ? nil : spec.cameraPath(sourceDuration: sourceDuration, viewWidth: viewWidth)
 
         // Positions normalisées dans l'image de la prise (origine en haut à gauche).
         let b = meta.source.bounds.count == 4 ? meta.source.bounds : [0, 0, Double(sourceSize.width), Double(sourceSize.height)]
@@ -98,7 +102,8 @@ final class FinishingContext: @unchecked Sendable {
 
         // Région visible de la prise (zoom).
         var (z, fx, fy) = spec.zoomState(at: s)
-        if spec.canvas.fill, z < 1.02, let cur { fx = cur.0; fy = cur.1 }          // vertical : le cadre suit le curseur hors zoom
+        if let v = cameraPath?.view(at: c) { (z, fx, fy) = (v.scale, v.fx, v.fy) }
+        else if spec.canvas.fill, z < 1.02, let cur { fx = cur.0; fy = cur.1 }          // vertical : le cadre suit le curseur hors zoom
         let aspect = screenRect.width / screenRect.height
         var rh = srcH / CGFloat(z), rw = rh * aspect
         if rw > srcW { rw = srcW; rh = rw / aspect }
@@ -296,7 +301,18 @@ public enum Finisher {
     public static func plan(_ package: TapePackage, preset: FinishingPreset, ratio: String? = nil) throws -> FinishingSpec {
         let meta = try package.readMeta()
         let events = (try? EventLog.decode(Data(contentsOf: package.eventsURL))) ?? []
-        return Planner.plan(.init(meta: meta, events: events), preset: preset, ratio: ratio)
+        let screen = ScreenActivity(rawURL: package.rawURL)
+        return Planner.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), preset: preset, ratio: ratio)
+    }
+
+    /// Montage enregistré, au format d'une autre destination. Passer de l'horizontal au vertical (ou l'inverse) refait les plans de caméra automatiques ; ceux de l'IA ou à la main restent.
+    static func reframed(_ saved: FinishingSpec, for preset: FinishingPreset, package: TapePackage) -> FinishingSpec {
+        var s = saved.adapted(to: preset)
+        guard s.camera != nil, saved.canvas.fill != s.canvas.fill, s.zooms.allSatisfy({ $0.source == "auto" }), let meta = try? package.readMeta() else { return s }
+        let events = (try? EventLog.decode(Data(contentsOf: package.eventsURL))) ?? []
+        let screen = ScreenActivity(rawURL: package.rawURL)
+        s.zooms = CameraDirector.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), canvas: s.canvas, speeds: s.speeds)
+        return s
     }
 
     /// Capture simple : l'image de la prise telle quelle (taille et cadence d'origine), le curseur sans effet, aucun zoom, accéléré ni légende.

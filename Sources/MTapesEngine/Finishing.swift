@@ -75,6 +75,7 @@ public struct FinishingSpec: Codable, Equatable {
     public var speeds: [Speed]
     public var captions: [Caption]
     public var colors: String?                // srgb | p3 : espace du film (absent : celui de la prise)
+    public var camera: Int?                   // 2 : caméra continue (CameraPath) ; absent : montage ancien, rendu comme avant
     public var audio: Audio?                  // absent : valeurs par défaut (son repris s'il existe)
 
     public init(preset: String, fps: Int, canvas: Canvas, cursor: Cursor = .init(), easeSeconds: Double = 0.45,
@@ -205,13 +206,15 @@ public enum Planner {
     public struct Input {
         public var meta: TapeMeta
         public var events: [TapeEvent]
-        public init(meta: TapeMeta, events: [TapeEvent]) { self.meta = meta; self.events = events }
+        /// Zone de l'image qui change entre deux instants de la prise (nil : inconnue ou rien).
+        public var activity: ((Double, Double) -> CGRect?)?
+        public init(meta: TapeMeta, events: [TapeEvent], activity: ((Double, Double) -> CGRect?)? = nil) { self.meta = meta; self.events = events; self.activity = activity }
     }
 
     static let actionKinds: Set<String> = ["click", "doubleclick", "rightclick", "type", "key", "scroll", "drag"]
 
-    /// Construit le calque de finition d'une prise : zooms regroupés sur les actions, temps morts accélérés, légendes tirées des libellés annoncés.
-    public static func plan(_ input: Input, preset: FinishingPreset, ratio: String? = nil, maxScale: Double = 2.2) -> FinishingSpec {
+    /// Construit le calque de finition d'une prise : plans de caméra (CameraDirector), temps morts accélérés, légendes tirées des libellés annoncés.
+    public static func plan(_ input: Input, preset: FinishingPreset, ratio: String? = nil, maxScale: Double = CameraRules.maxAutoScale) -> FinishingSpec {
         var canvas = preset.canvas
         if let ratio, ratio == "9:16", preset != .short { canvas = FinishingPreset.short.canvas }
         else if let ratio, ratio == "16:9", preset == .short { canvas = FinishingPreset.release.canvas }
@@ -219,36 +222,8 @@ public enum Planner {
 
         let duration = input.meta.durationSeconds
         let b = input.meta.source.bounds
-        let geometry = GeometryTrack(meta: input.meta, events: input.events)
+        spec.camera = CameraRules.version
         guard b.count == 4, b[2] > 0, b[3] > 0, duration > 0 else { return spec }
-
-        // Actions positionnées, converties en coordonnées normalisées de la prise.
-        struct Action { var t: Double; var nx: Double; var ny: Double }
-        var actions: [Action] = []
-        for e in input.events where actionKinds.contains(e.kind) {
-            guard let x = e.x, let y = e.y else { continue }
-            let (nx, ny) = geometry.normalize(x: x, y: y, at: e.t)
-            guard (0...1).contains(nx), (0...1).contains(ny), e.t >= 0, e.t <= duration else { continue }
-            actions.append(Action(t: e.t, nx: nx, ny: ny))
-        }
-        actions.sort { $0.t < $1.t }
-
-        // Regroupement : des actions séparées de moins de 2 s forment un seul zoom.
-        var groups: [[Action]] = []
-        for a in actions {
-            if var last = groups.last, let prev = last.last, a.t - prev.t < 2.0 {
-                last.append(a); groups[groups.count - 1] = last
-            } else { groups.append([a]) }
-        }
-        for g in groups {
-            let xs = g.map(\.nx), ys = g.map(\.ny)
-            let spanX = (xs.max() ?? 0) - (xs.min() ?? 0), spanY = (ys.max() ?? 0) - (ys.min() ?? 0)
-            let span = max(spanX / 0.7, spanY / 0.7, 0.01)                 // la zone d'action tient dans 70 % de l'image visible
-            let scale = min(maxScale, max(1.5, 1 / span))
-            let t0 = max(0, g.first!.t - 0.15), t1 = min(duration, g.last!.t + 0.9)
-            guard t1 - t0 >= 0.6 else { continue }
-            spec.zooms.append(.init(t0: t0, t1: t1, scale: scale, fx: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, fy: ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2))
-        }
 
         // Temps morts : plus de 3 s sans action ni légende (hors des zooms) -> accéléré ×4, avec 0,8 s de marge de chaque côté.
         var marks = input.events.filter { actionKinds.contains($0.kind) || $0.source == "declared" }.map(\.t)
@@ -265,6 +240,7 @@ public enum Planner {
             spec.captions.append(.init(t0: max(0, e.t - 0.1), t1: min(duration, e.t + 2.4), text: label))
         }
         spec.captions.sort { $0.t0 < $1.t0 }
+        spec.zooms = CameraDirector.plan(input, canvas: canvas, speeds: spec.speeds, maxScale: maxScale)      // après les accélérations : la caméra se règle en temps du film
         return spec
     }
 }

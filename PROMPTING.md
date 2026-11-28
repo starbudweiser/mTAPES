@@ -18,7 +18,7 @@ In clients that support MCP prompts, pick **edit_demo** to load the full editing
 
 | Section | Fields | Limits |
 |---|---|---|
-| `zooms` | `from_s`, `to_s`, `x`, `y`, `scale` | scale 1.1–3, ≥ 0.5 s, 40 max |
+| `zooms` | `from_s`, `to_s`, `x`, `y`, `scale` | scale 1.1–1.8, held ≥ 4 s of film, at most 7 camera moves per minute and 60 % of the film (extra ones are dropped and reported) |
 | `speeds` | `from_s`, `to_s`, `factor` | factor 0.25–16, ≥ 0.5 s, no overlap |
 | `captions` | `from_s`, `to_s`, `text` | ≤ 80 characters, ≥ 0.5 s |
 | `cursor` | `show`, `ripple`, `size_percent` | 50–300 |
@@ -27,7 +27,7 @@ Times are seconds of the raw take. Omitted sections keep the current plan. Every
 
 ## Rules of thumb (also in the `edit_demo` prompt)
 
-- One zoom per action cluster, 1.6–2.2 for a button, 1–3 s, at most one every ~3 s.
+- Stay wide by default. One close-up per phase, not per click: 1.25–1.6, 5–15 s, only when the text is too small to read.
 - Speed up any stretch with no action for more than 2 s (×3–8), keeping 0.5–1 s at normal speed around actions.
 - Captions: 2–6 words, from your own mark labels, 1.5–2.5 s each.
 - Length: README GIF 15–45 s, release 30–90 s, short under 45 s.

@@ -384,8 +384,7 @@ struct EditorPanel: View {
 
     private func load() {
         audioKinds = ((try? package.readMeta())?.audio ?? []).map { $0.kind }
-        do { spec = try Finisher.loadOrPlan(package, preset: .release) }
-        catch { self.error = L.t("ed.fail", "\(error)") }
+        plan { try Finisher.loadOrPlan($0, preset: .release) }
     }
 
     private func edit(_ change: (inout FinishingSpec) -> Void) {
@@ -396,12 +395,20 @@ struct EditorPanel: View {
     }
 
     private func recompute() {
-        do {
-            let preset = FinishingPreset(rawValue: spec?.preset ?? "release") ?? .release
-            let s = try Finisher.plan(package, preset: preset)
-            try Finisher.save(s, to: package)
-            spec = s
-        } catch { self.error = L.t("ed.fail", "\(error)") }
+        let preset = FinishingPreset(rawValue: spec?.preset ?? "release") ?? .release
+        plan { let s = try Finisher.plan($0, preset: preset); try Finisher.save(s, to: $0); return s }
+    }
+
+    /// Le plan automatique lit des images de la prise : jamais sur le fil principal.
+    private func plan(_ work: @escaping @Sendable (TapePackage) throws -> FinishingSpec) {
+        let target = url
+        Task {
+            let result = await Task.detached { Result { try work(TapePackage(url: target)) } }.value
+            switch result {
+            case .success(let s): spec = s
+            case .failure(let e): error = L.t("ed.fail", "\(e)")
+            }
+        }
     }
 }
 

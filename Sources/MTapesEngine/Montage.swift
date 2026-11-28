@@ -48,7 +48,9 @@ public enum Montage {
     }
 
     public static func describe(_ spec: FinishingSpec, duration: Double) -> [String: Any] {
-        [
+        let m = spec.cameraMetrics(sourceDuration: duration)
+        return [
+            "camera": ["moves": m.moves, "moves_per_minute": m.movesPerMinute, "zoomed_share": m.focusShare, "shortest_rest_s": m.shortestRest, "max_scale": m.maxScale],
             "preset": spec.preset, "canvas": "\(spec.canvas.width)x\(spec.canvas.height)",
             "film_duration_s": r2(spec.timeline(sourceDuration: duration).outputDuration),
             "zooms": spec.zooms.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "scale": r2($0.scale), "x": r2($0.fx), "y": r2($0.fy), "by": $0.source] },
@@ -120,6 +122,11 @@ public enum Montage {
             if let v = cur["ripple"] as? Bool { spec.cursor.ripple = v }
             if let v = num(cur, "size_percent") { spec.cursor.sizePercent = min(300, max(50, v)) }
         }
+        if arguments["zooms"] != nil {                                            // plans de l'IA : ramenés dans les limites, une fois les accélérations connues
+            spec.camera = CameraRules.version
+            let r = CameraDirector.limit(spec.zooms, timeline: spec.timeline(sourceDuration: duration), fill: spec.canvas.fill)
+            spec.zooms = r.zooms; warnings += r.warnings
+        }
         try Finisher.save(spec, to: package)
         return (spec, warnings)
     }
@@ -151,7 +158,7 @@ public enum Montage {
     public static let guide = """
     You are editing a screen demo recorded by mTAPES. Goal: a short, clear film where the viewer always sees what matters.
     1. Call tapes_summary (add frames=4 if you need to see the screen). Read the marks: each click/type/chapter has a time, a position (0-1) and your label.
-    2. Zooms: one per action cluster. Centre on the action (x, y from the marks), scale 1.6-2.2 for a button or field, 1.3-1.5 for a region. Hold 1-3 s. No zoom during pure reading or waiting; never more than one zoom every ~3 s.
+    2. Camera: stay WIDE by default. Zoom only when the text would be too small to read and several actions happen in the same place. One zoom per phase, not per click: scale 1.25-1.6, held 5-15 s. The camera glides from one zoom to the next without going back wide. Too much camera motion makes viewers sick: limits (4 s minimum on film, 7 moves per minute, 60 % of the film zoomed, scale 1.8) are enforced and reported in warnings. The close-up must contain the result as well as the click (a dialog that opens elsewhere must not be cropped). If unsure, no zoom. Readability is won at recording time: film a window about 1200-1500 points wide rather than zooming into a huge one.
     3. Dead time: speed up every stretch with no action for more than 2 s (factor 3-8), keeping 0.5-1 s of normal speed on both sides. Never speed up a result the viewer must read (a finished export, a dialog).
     4. Captions: 2-6 words, imperative or noun phrase ("Choose a folder", "Export as GIF"), one per step, shown 1.5-2.5 s from the action. Reuse your own mark labels; do not invent features that are not on screen.
     5. Length: aim for 15-45 s for a README GIF, 30-90 s for a release film, under 45 s for a short. Cut tempo, not content.

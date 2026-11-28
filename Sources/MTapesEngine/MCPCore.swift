@@ -57,7 +57,7 @@ public struct MCPCore: Sendable {
              "description": "Stop the current take and finish the file. Returns the take path, duration, size and number of marks. Always call this when the demonstration is over.",
              "inputSchema": schema([:])],
             ["name": "tapes_finish",
-             "description": "Plan the automatic editing of a finished take: zooms on the actions you marked, dead time sped up, captions from your labels. Writes finition.json inside the take and returns the plan. Optional: tapes_export plans by itself when no plan exists.",
+             "description": "Plan the automatic editing of a finished take: a calm camera (close-ups only where the picture is too small to read), dead time sped up, captions from your labels. Writes finition.json inside the take and returns the plan. Optional: tapes_export plans by itself when no plan exists.",
              "inputSchema": schema([
                 "tape_path": ["type": "string", "description": "Path returned by tapes_stop or tapes_list."],
                 "preset": ["type": "string", "enum": ["readme", "release", "short"], "description": "Target look (default release)."],
@@ -75,7 +75,7 @@ public struct MCPCore: Sendable {
              "inputSchema": schema([
                 "tape_path": ["type": "string"],
                 "preset": ["type": "string", "enum": ["readme", "release", "short"], "description": "Target look; changing it recomputes the base plan."],
-                "zooms": ["type": "array", "description": "Zoom plateaus.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "scale": ["type": "number", "description": "1.1-3, usually 1.6-2.2"], "x": ["type": "number"], "y": ["type": "number"]], "required": ["from_s", "to_s", "x", "y"]]],
+                "zooms": ["type": "array", "description": "Camera close-ups, rare: one per phase, 5-15 s each, none if the picture is readable as is.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "scale": ["type": "number", "description": "1.1-1.8, usually 1.25-1.6"], "x": ["type": "number"], "y": ["type": "number"]], "required": ["from_s", "to_s", "x", "y"]]],
                 "speeds": ["type": "array", "description": "Ranges played faster (dead time).", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "factor": ["type": "number", "description": "0.25-16, usually 3-8"]], "required": ["from_s", "to_s", "factor"]]],
                 "captions": ["type": "array", "description": "Short text pills.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "text": ["type": "string"]], "required": ["from_s", "to_s", "text"]]],
                 "cursor": ["type": "object", "properties": ["show": ["type": "boolean"], "ripple": ["type": "boolean"], "size_percent": ["type": "number"]]],

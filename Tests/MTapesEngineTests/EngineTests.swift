@@ -138,7 +138,7 @@ final class FinishingTests: XCTestCase {
         ]
         let (spec, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: args)
         XCTAssertEqual(spec.zooms.count, 1)                                   // le zoom de 0,1 s est écarté
-        XCTAssertEqual(spec.zooms[0].scale, 3)                                // borné
+        XCTAssertEqual(spec.zooms[0].scale, CameraRules.maxAIScale)           // borné
         XCTAssertEqual(spec.zooms[0].fx, 1); XCTAssertEqual(spec.zooms[0].fy, 0)
         XCTAssertEqual(spec.zooms[0].source, "ai")
         XCTAssertEqual(spec.speeds.count, 2)
@@ -172,29 +172,129 @@ final class FinishingTests: XCTestCase {
         XCTAssertEqual(t.sourceTime(forOutput: 5), 11, accuracy: 1e-9)
     }
 
-    func testPlannerGroupsActionsIntoZoomsAndSpeedsUpDeadTime() {
+    func testPlannerStaysWideForSingleClicksAndSpeedsUpDeadTime() {
         let events = [
             TapeEvent(t: 1.0, kind: "click", x: 400, y: 100, source: "declared", label: "Ouvrir"),
-            TapeEvent(t: 1.8, kind: "click", x: 450, y: 120, source: "detected"),
             TapeEvent(t: 9.0, kind: "click", x: 800, y: 400, source: "declared", label: "Valider"),
         ]
         let spec = Planner.plan(.init(meta: meta(duration: 12), events: events), preset: .release)
-        XCTAssertEqual(spec.zooms.count, 2)                                   // deux groupes : 1,0-1,8 s puis 9,0 s
-        XCTAssertEqual(spec.zooms[0].fx, 0.425, accuracy: 0.01)               // centre des deux premiers clics, en 0…1
-        XCTAssertGreaterThanOrEqual(spec.zooms[0].scale, 1.5)
-        XCTAssertLessThanOrEqual(spec.zooms[0].scale, 2.2)
-        XCTAssertEqual(spec.speeds.count, 1)                                  // 1,8 → 9,0 : plus de 3 s sans action
-        XCTAssertEqual(spec.captions.map(\.text), ["Ouvrir", "Valider"])      // seulement les libellés annoncés
+        XCTAssertTrue(spec.zooms.isEmpty)                                     // un clic isolé ne justifie aucun mouvement
+        XCTAssertEqual(spec.camera, CameraRules.version)
+        XCTAssertEqual(spec.speeds.count, 1)
+        XCTAssertEqual(spec.captions.map(\.text), ["Ouvrir", "Valider"])
         XCTAssertEqual(spec.canvas.width, 1920)
     }
 
-    func testPlannerIgnoresOutOfBoundsAndUnlabelledCaptions() {
+    /// Grande fenêtre (texte illisible en 1080p) : un travail groupé mérite un plan serré, calme et dans le budget.
+    private func bigMeta(duration: Double, w: Double = 2400, h: Double = 1350) -> TapeMeta {
+        var m = meta(duration: duration); m.source.bounds = [0, 0, w, h]; return m
+    }
+
+    func testDirectorMakesOneCalmShotForGroupedActions() {
+        let events = (0..<4).map { TapeEvent(t: 20 + Double($0) * 1.5, kind: "click", x: 600 + Double($0) * 40, y: 300, source: "declared", label: "c") }
+        let pace = stride(from: 1.0, to: 60, by: 2.5).map { TapeEvent(t: $0, kind: "chapter", source: "declared") }      // pas de temps mort : le film dure 60 s
+        let spec = Planner.plan(.init(meta: bigMeta(duration: 60), events: events + pace), preset: .release)
+        guard spec.zooms.count == 1 else { return XCTFail("\(spec.zooms.count) plans") }
+        XCTAssertLessThanOrEqual(spec.zooms[0].scale, CameraRules.maxAutoScale)
+        XCTAssertEqual(spec.zooms[0].fx, 660 / 2400, accuracy: 0.01)
+        let m = spec.cameraMetrics(sourceDuration: 60)
+        XCTAssertLessThanOrEqual(m.moves, 2)
+        XCTAssertLessThanOrEqual(m.focusShare, CameraRules.autoFocusShare + 0.02)
+        XCTAssertLessThan(m.peakSpeed, 2)
+    }
+
+    func testDirectorNeedsTheResultInFrame() {
+        let events = (0..<4).map { TapeEvent(t: 20 + Double($0) * 1.5, kind: "click", x: 600 + Double($0) * 40, y: 300, source: "declared") }
+            + stride(from: 1.0, to: 60, by: 2.5).map { TapeEvent(t: $0, kind: "chapter", source: "declared") }
+        func shots(_ box: CGRect?) -> [FinishingSpec.Zoom] { Planner.plan(.init(meta: bigMeta(duration: 60), events: events, activity: { _, _ in box }), preset: .release).zooms }
+        XCTAssertTrue(shots(CGRect(x: 0, y: 0, width: 1, height: 1)).isEmpty)          // toute l'image change : plan large
+        XCTAssertTrue(shots(CGRect(x: 0.1, y: 0.9, width: 0.9, height: 0.1)).isEmpty)   // le résultat est trop étalé pour tenir avec l'action
+        guard let z = shots(CGRect(x: 0.2, y: 0.1, width: 0.3, height: 0.4)).first else { return XCTFail("plan attendu") }
+        XCTAssertLessThanOrEqual(z.fx - 0.5 / z.scale, 0.2); XCTAssertGreaterThanOrEqual(z.fx + 0.5 / z.scale, 0.5)
+    }
+
+    /// Plan réellement envoyé par une IA (démo mCASTING) : 11 zooms, 20 mouvements. Il est ramené au budget et l'IA en est prévenue.
+    func testAIPlansAreHeldToTheSameBudget() {
+        let z = [(6.5, 10), (14, 17.5), (23.5, 27.5), (32, 35.5), (37.5, 41.5), (44.5, 48.5), (49.5, 60.5), (61.5, 65), (73, 76.5), (79, 83.5), (90, 95)].enumerated()
+            .map { FinishingSpec.Zoom(t0: $1.0, t1: $1.1, scale: 1.4, fx: $0 % 2 == 0 ? 0.3 : 0.7, fy: 0.4, source: "ai") }
+        var spec = FinishingSpec(preset: "release", fps: 60, canvas: FinishingPreset.release.canvas)
+        spec.camera = CameraRules.version
+        let r = CameraDirector.limit(z, timeline: spec.timeline(sourceDuration: 102), fill: false)
+        spec.zooms = r.zooms
+        let m = spec.cameraMetrics(sourceDuration: 102)
+        XCTAssertFalse(r.warnings.isEmpty); XCTAssertFalse(r.zooms.isEmpty)
+        XCTAssertLessThanOrEqual(m.moves, CameraRules.moveBudget(filmDuration: 102))
+        XCTAssertGreaterThan(m.shortestRest, 2); XCTAssertLessThan(m.peakSpeed, 2.5)
+    }
+
+    func testScreenActivityFindsTheChangedBox() {
+        let w = ScreenActivity.columns * ScreenActivity.cell, h = ScreenActivity.rows * ScreenActivity.cell
+        let a = [UInt8](repeating: 20, count: w * h); var b = a
+        for y in 60..<80 { for x in 96..<144 { b[y * w + x] = 200 } }
+        let box = ScreenActivity.box([a, b])
+        XCTAssertEqual(box, CGRect(x: 0.5, y: 0.5, width: 0.25, height: 20.0 / 120))
+        XCTAssertNil(ScreenActivity.box([a, a]))
+    }
+
+    func testDirectorStaysWideWhenAlreadyLegible() {
+        let events = (0..<4).map { TapeEvent(t: 20 + Double($0), kind: "click", x: 300, y: 200, source: "declared") }
+        XCTAssertTrue(Planner.plan(.init(meta: bigMeta(duration: 40, w: 1200, h: 675), events: events), preset: .release).zooms.isEmpty)
+    }
+
+    /// L'ancien défaut : un clic toutes les 3 s, partout dans l'image. La caméra ne doit jamais pomper.
+    func testDirectorNeverPumps() {
+        for seed in 0..<40 {
+            var g = UInt64(seed &* 7919 &+ 17)
+            func rnd() -> Double { g = g &* 6364136223846793005 &+ 1442695040888963407; return Double(g >> 33) / Double(UInt64(1) << 31) }
+            var t = 1.0, events: [TapeEvent] = []
+            while t < 115 { events.append(TapeEvent(t: t, kind: rnd() < 0.2 ? "type" : "click", x: rnd() * 2400, y: rnd() * 1350, source: "declared")); t += 0.5 + rnd() * 6 }
+            let spec = Planner.plan(.init(meta: bigMeta(duration: 120), events: events), preset: .release)
+            let m = spec.cameraMetrics(sourceDuration: 120)
+            XCTAssertLessThanOrEqual(m.moves, CameraRules.moveBudget(filmDuration: m.filmSeconds), "graine \(seed)")
+            XCTAssertLessThanOrEqual(m.focusShare, CameraRules.autoFocusShare + 0.02, "graine \(seed)")
+            XCTAssertLessThan(m.peakSpeed, 2.5, "graine \(seed)")
+            XCTAssertGreaterThan(m.shortestRest, 2, "graine \(seed)")
+        }
+    }
+
+    func testCameraGlidesBetweenNeighbouringShotsWithoutGoingWide() {
+        var spec = FinishingSpec(preset: "release", fps: 60, canvas: FinishingPreset.release.canvas)
+        spec.camera = CameraRules.version
+        spec.zooms = [.init(t0: 5, t1: 10, scale: 1.5, fx: 0.4, fy: 0.4), .init(t0: 12, t1: 18, scale: 1.5, fx: 0.6, fy: 0.6)]
+        let path = spec.cameraPath(sourceDuration: 40)
+        for c in stride(from: 5.0, through: 18.0, by: 0.1) { XCTAssertEqual(path.view(at: c).scale, 1.5, accuracy: 1e-6) }
+        XCTAssertEqual(path.view(at: 0).scale, 1); XCTAssertEqual(path.view(at: 35).scale, 1)
+        XCTAssertEqual(path.view(at: 15).fx, 0.6, accuracy: 1e-9)
+    }
+
+    /// Un mouvement tombant dans un passage accéléré ×8 se joue quand même à vitesse normale.
+    func testCameraMovesIgnoreSpeedUps() {
+        var spec = FinishingSpec(preset: "release", fps: 60, canvas: FinishingPreset.release.canvas)
+        spec.zooms = [.init(t0: 5, t1: 12, scale: 1.6, fx: 0.3, fy: 0.3)]
+        spec.speeds = [.init(t0: 12, t1: 60, factor: 8)]
+        XCTAssertGreaterThan(spec.cameraMetrics(sourceDuration: 80).peakSpeed, 5)      // ancien rendu : à-coup
+        spec.camera = CameraRules.version
+        XCTAssertLessThan(spec.cameraMetrics(sourceDuration: 80).peakSpeed, 1.5)
+    }
+
+    func testVerticalKeepsEveryActionInFrame() {
+        let events = [(4.0, 200.0), (12.0, 2200.0), (20.0, 1200.0), (21.0, 1300.0)].map { TapeEvent(t: $0.0, kind: "click", x: $0.1, y: 600, source: "declared") }
+        let spec = Planner.plan(.init(meta: bigMeta(duration: 30), events: events), preset: .short)
+        let vw = (1080 * 0.92 / (1920 - 1080 * 0.08)) / (2400.0 / 1350.0)
+        let path = spec.cameraPath(sourceDuration: 30, viewWidth: vw), t = spec.timeline(sourceDuration: 30)
+        for e in events {
+            let v = path.view(at: t.outputTime(forSource: e.t))
+            XCTAssertLessThanOrEqual(abs(e.x! / 2400 - v.fx), vw / 2 + 1e-6, "clic à \(e.t) s hors du cadre")
+        }
+        XCTAssertTrue(spec.canvas.fill)
+    }
+
+    func testPlannerIgnoresOutOfBoundsActions() {
         let events = [TapeEvent(t: 1, kind: "click", x: 5000, y: 5000, source: "declared", label: "Hors écran"),
                       TapeEvent(t: 2, kind: "click", x: 10, y: 10, source: "detected")]
         let spec = Planner.plan(.init(meta: meta(duration: 5), events: events), preset: .short)
-        XCTAssertEqual(spec.zooms.count, 1)                                   // le clic hors de la prise est ignoré pour le zoom
+        XCTAssertEqual(spec.zooms.count, 1)
         XCTAssertEqual(spec.canvas.height, 1920)
-        XCTAssertTrue(spec.canvas.fill)
     }
 
     func testZoomStateEasesInAndOut() {
@@ -397,7 +497,7 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(c.0, 0.25, accuracy: 1e-9)
         // le plan automatique centre le zoom sur la bonne position, pas sur l'ancienne fenêtre
         let click = TapeEvent(t: 6, kind: "click", x: 700, y: 550, source: "declared", label: "Ouvrir")
-        let plan = Planner.plan(.init(meta: meta, events: events + [click]), preset: .release)
+        let plan = Planner.plan(.init(meta: meta, events: events + [click]), preset: .short)      // vertical : un plan par action
         XCTAssertEqual(plan.zooms.first?.fx ?? 0, 0.5, accuracy: 0.01)
     }
 
