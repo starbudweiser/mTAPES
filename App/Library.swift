@@ -285,6 +285,7 @@ struct EditorPanel: View {
                         }
                     }
                 }
+                PointerPanel(cursor: spec.cursor) { c in edit { $0.cursor = c } }
                 if !audioKinds.isEmpty {
                     let a = spec.audio ?? FinishingSpec.Audio()
                     VStack(alignment: .leading, spacing: Socle.M.space1_5) {

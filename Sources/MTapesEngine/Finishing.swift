@@ -26,6 +26,11 @@ public struct FinishingSpec: Codable, Equatable {
         public var sizePercent: Double        // 100 = 22 px à 1920 de large
         public var smoothing: Double          // constante de temps en secondes (0 : brut)
         public var ripple: Bool
+        public var style: String?             // CursorStyle (absent : flèche)
+        public var color: [Double]?           // RGB 0…1 (absent : blanc)
+        public var click: String?             // ClickEffect (absent : anneau)
+        public var halo: Bool?
+        public var shadow: Bool?
         public init(show: Bool = true, sizePercent: Double = 140, smoothing: Double = 0.07, ripple: Bool = true) {
             self.show = show; self.sizePercent = sizePercent; self.smoothing = smoothing; self.ripple = ripple
         }

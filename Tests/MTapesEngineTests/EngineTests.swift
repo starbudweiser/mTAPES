@@ -295,6 +295,49 @@ final class FinishingTests: XCTestCase {
         XCTAssertEqual(ActionTiming.resolve(marks: [1, 5], found: [nil, nil]), [1, 5])
     }
 
+    func testEveryPointerStyleDrawsAtItsHotSpot() throws {
+        for style in CursorStyle.allCases {
+            let s = try XCTUnwrap(CursorArt.sprite(style: style, rgb: [1, 0, 0], height: 60), style.rawValue)
+            XCTAssertGreaterThan(s.hot.x, 0); XCTAssertLessThan(s.hot.y, CGFloat(s.image.height))
+            let w = s.image.width, h = s.image.height
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            let ctx = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(s.image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            // Le dessin touche sa pointe (à 4 px près) et n'est pas coupé par le bord de l'image.
+            var near = false, cut = false
+            for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 100 {
+                if abs(CGFloat(x) - s.hot.x) < 4, abs(CGFloat(h - y) - s.hot.y) < 4 { near = true }
+                if x == 0 || y == 0 || x == w - 1 || y == h - 1 { cut = true }
+            } }
+            XCTAssertTrue(near, style.rawValue); XCTAssertFalse(cut, style.rawValue)
+        }
+        for e in ClickEffect.allCases { XCTAssertEqual(CursorArt.clickImage(e, rgb: [1, 1, 1]) == nil, e == .none) }
+    }
+
+    func testPointerSettingsReadOldFilesAndSurviveRoundTrip() throws {
+        let old = try JSONDecoder().decode(FinishingSpec.Cursor.self, from: Data(#"{"show":true,"sizePercent":140,"smoothing":0.07,"ripple":true}"#.utf8))
+        XCTAssertEqual(old.styleValue, .arrow); XCTAssertEqual(old.clickValue, .ring); XCTAssertEqual(old.rgb, [1, 1, 1])
+        XCTAssertEqual(FinishingSpec.Cursor.rgb(hex: "#FF8000")?[0], 1); XCTAssertNil(FinishingSpec.Cursor.rgb(hex: "rouge")); XCTAssertNil(FinishingSpec.Cursor.rgb(hex: "#12"))
+        var c = FinishingSpec.Cursor(); c.style = "pixel"; c.color = [0.1, 0.2, 0.3]; c.click = "spark"; c.halo = true
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("mtapes-ptr-\(UUID().uuidString)/pointer.json")
+        defer { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }
+        try CursorDefaults.save(c, to: u)
+        XCTAssertEqual(CursorDefaults.load(from: u), c)
+        XCTAssertNil(CursorDefaults.url())                                            // les essais ne lisent jamais le réglage personnel
+    }
+
+    func testRecomputeKeepsTheChosenPointerAndAIInputIsValidated() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mtapes-cur-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pkg = try TapePackage.create(in: dir, name: "c")
+        try pkg.writeMeta(meta(duration: 10))
+        let (spec, w) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["cursor": ["style": "hand", "color": "#00FF00", "click": "spark", "halo": true]])
+        XCTAssertTrue(w.isEmpty); XCTAssertEqual(spec.cursor.styleValue, .hand); XCTAssertEqual(spec.cursor.clickValue, .spark); XCTAssertEqual(spec.cursor.rgb, [0, 1, 0])
+        XCTAssertEqual(try Finisher.plan(pkg, preset: .short).cursor, spec.cursor)
+        let (bad, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["cursor": ["style": "licorne", "color": "vert", "click": "boum"]])
+        XCTAssertEqual(bad.cursor, spec.cursor); XCTAssertEqual(warnings.count, 3)
+    }
+
     func testScreenActivityFindsTheChangedBox() {
         let w = ScreenActivity.columns * ScreenActivity.cell, h = ScreenActivity.rows * ScreenActivity.cell
         let a = [UInt8](repeating: 20, count: w * h); var b = a

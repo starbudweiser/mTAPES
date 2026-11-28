@@ -21,9 +21,10 @@ final class FinishingContext: @unchecked Sendable {
     let clicks: [(t: Double, nx: Double, ny: Double)]
     let backdrop: CIImage                    // fond + ombre, calculé une fois
     let mask: CIImage                        // rectangle arrondi blanc de la taille de screenRect, à sa place
-    let cursorSprite: CIImage
+    let cursorSprite: CIImage                // pointe à l'origine
     let cursorHeight: CGFloat
-    let ringSprite: CIImage
+    let clickSprite: CIImage?                // centré sur l'origine, rayon 64
+    let haloSprite: CIImage?
     private var captionCache: [String: CIImage] = [:]
     private let lock = NSLock()
 
@@ -95,8 +96,13 @@ final class FinishingContext: @unchecked Sendable {
 
         let scaleUI = cw / 1920
         cursorHeight = 30 * scaleUI * CGFloat(spec.cursor.sizePercent) / 100
-        cursorSprite = FinishingContext.cursorImage(height: cursorHeight)
-        ringSprite = FinishingContext.ringImage()
+        let rgb = spec.cursor.rgb
+        cursorSprite = CursorArt.sprite(style: spec.cursor.styleValue, rgb: rgb, height: cursorHeight, shadow: spec.cursor.shadow ?? false)
+            .map { CIImage(cgImage: $0.image).transformed(by: CGAffineTransform(translationX: -$0.hot.x, y: -$0.hot.y)) } ?? CIImage.empty()
+        clickSprite = CursorArt.clickImage(spec.cursor.clickValue, rgb: rgb).map { CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: -64, y: -64)) }
+        let haloScale = cursorHeight * CursorArt.haloRadius / 128
+        haloSprite = spec.cursor.halo == true ? CursorArt.haloImage(rgb: CursorArt.haloColor(rgb)).map {
+            CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: -128, y: -128)).transformed(by: CGAffineTransform(scaleX: haloScale, y: haloScale)) } : nil
     }
 
     // MARK: Rendu d'une image
@@ -132,29 +138,33 @@ final class FinishingContext: @unchecked Sendable {
             return CGPoint(x: screenRect.minX + px * screenRect.width, y: screenRect.maxY - py * screenRect.height)
         }
 
-        // Ondes de clic.
-        if spec.cursor.ripple {
+        let pointerAt = spec.cursor.show ? cur.flatMap { place($0.0, $0.1) } : nil
+        if let haloSprite, let p = pointerAt { out = haloSprite.transformed(by: CGAffineTransform(translationX: p.x, y: p.y)).composited(over: out) }
+
+        // Effet de clic.
+        if let clickSprite {
             let scaleUI = canvas.width / 1920
-            for k in clicks where s >= k.t && s <= k.t + 0.55 {
+            let delays: [Double] = spec.cursor.clickValue == .double ? [0, 0.14] : [0]
+            for k in clicks where s >= k.t && s <= k.t + 0.75 {
                 guard let p = place(k.nx, k.ny) else { continue }
-                let prog = (s - k.t) / 0.55
-                let eased = 1 - pow(1 - prog, 3)
-                let radius = (10 + 44 * eased) * scaleUI * CGFloat(spec.cursor.sizePercent) / 100
-                let alpha = (1 - prog) * 0.9
-                let ring = ringSprite
-                    .transformed(by: CGAffineTransform(translationX: -64, y: -64))
-                    .transformed(by: CGAffineTransform(scaleX: radius / 64, y: radius / 64))
-                    .transformed(by: CGAffineTransform(translationX: p.x, y: p.y))
-                    .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(alpha))])
-                out = ring.composited(over: out)
+                for d in delays {
+                    let prog = (s - k.t - d) / 0.55
+                    guard prog >= 0, prog <= 1 else { continue }
+                    let eased = 1 - pow(1 - prog, 3)
+                    let radius = (10 + 44 * eased) * scaleUI * CGFloat(spec.cursor.sizePercent) / 100
+                    out = clickSprite
+                        .transformed(by: CGAffineTransform(scaleX: radius / 64, y: radius / 64))
+                        .transformed(by: CGAffineTransform(translationX: p.x, y: p.y))
+                        .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat((1 - prog) * 0.9))])
+                        .composited(over: out)
+                }
             }
         }
 
         // Curseur.
-        if spec.cursor.show, let cur, let p = place(cur.0, cur.1) {
+        if let p = pointerAt {
             let press = CGFloat(pointerPath?.pressScale(at: c) ?? 1)                  // le pointeur s'enfonce un peu au clic, autour de sa pointe
-            out = cursorSprite.transformed(by: CGAffineTransform(translationX: 0, y: -cursorHeight))
-                .transformed(by: CGAffineTransform(scaleX: press, y: press))
+            out = cursorSprite.transformed(by: CGAffineTransform(scaleX: press, y: press))
                 .transformed(by: CGAffineTransform(translationX: p.x, y: p.y)).composited(over: out)
         }
 
@@ -215,35 +225,6 @@ final class FinishingContext: @unchecked Sendable {
         ctx.setFillColor(color.cgColor)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.fillPath()
-        return CIImage(cgImage: ctx.makeImage()!)
-    }
-
-    static func cursorImage(height: CGFloat) -> CIImage {
-        let scale = height / 22
-        let w = ceil(15 * scale) + 4, h = ceil(22 * scale) + 4
-        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: cs,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return CIImage.empty() }
-        // Flèche système simplifiée : pointe en haut à gauche, contour sombre.
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: 2 + x * scale, y: h - 2 - y * scale) }
-        let path = CGMutablePath()
-        path.move(to: pt(0, 0)); path.addLine(to: pt(0, 16)); path.addLine(to: pt(4, 12.5)); path.addLine(to: pt(7, 19.5))
-        path.addLine(to: pt(10, 18.2)); path.addLine(to: pt(7.2, 11.5)); path.addLine(to: pt(12.5, 11.5)); path.closeSubpath()
-        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.9))
-        ctx.setLineWidth(1.3 * scale); ctx.setLineJoin(.round)
-        ctx.addPath(path); ctx.drawPath(using: .fillStroke)
-        return CIImage(cgImage: ctx.makeImage()!)
-    }
-
-    static func ringImage() -> CIImage {
-        let size = 128
-        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return CIImage.empty() }
-        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        ctx.setLineWidth(8)
-        ctx.strokeEllipse(in: CGRect(x: 6, y: 6, width: 116, height: 116))
         return CIImage(cgImage: ctx.makeImage()!)
     }
 }
@@ -311,7 +292,11 @@ public enum Finisher {
         let meta = try package.readMeta()
         let events = AIPointer.prepare(package).events
         let screen = ScreenActivity(rawURL: package.rawURL)
-        return Planner.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), preset: preset, ratio: ratio)
+        var spec = Planner.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), preset: preset, ratio: ratio)
+        // Pointeur : celui déjà choisi pour cette prise, sinon celui choisi pour toutes les prises.
+        let saved = (try? Data(contentsOf: package.finishingURL)).flatMap { try? JSONDecoder().decode(FinishingSpec.self, from: $0) }?.cursor
+        if let saved, saved.style != nil { spec.cursor = saved } else if let d = CursorDefaults.load() { spec.cursor = d }
+        return spec
     }
 
     /// Montage enregistré, au format d'une autre destination. Passer de l'horizontal au vertical (ou l'inverse) refait les plans de caméra automatiques ; ceux de l'IA ou à la main restent.

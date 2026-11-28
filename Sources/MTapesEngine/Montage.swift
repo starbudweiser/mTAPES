@@ -120,6 +120,13 @@ public enum Montage {
         if let cur = arguments["cursor"] as? [String: Any] {
             if let v = cur["show"] as? Bool { spec.cursor.show = v }
             if let v = cur["ripple"] as? Bool { spec.cursor.ripple = v }
+            if let v = cur["style"] as? String { if CursorStyle(rawValue: v) != nil { spec.cursor.style = v } else { warnings.append("cursor: unknown style \(v), kept as is.") } }
+            if let v = cur["color"] as? String { if let c = FinishingSpec.Cursor.rgb(hex: v) { spec.cursor.color = c } else { warnings.append("cursor: color must be #RRGGBB, kept as is.") } }
+            if let v = cur["click"] as? String {
+                if let e = ClickEffect(rawValue: v) { spec.cursor.click = v; spec.cursor.ripple = e != .none } else { warnings.append("cursor: unknown click effect \(v), kept as is.") }
+            }
+            if let v = cur["halo"] as? Bool { spec.cursor.halo = v }
+            if let v = cur["shadow"] as? Bool { spec.cursor.shadow = v }
             if let v = num(cur, "size_percent") { spec.cursor.sizePercent = min(300, max(50, v)) }
         }
         if arguments["zooms"] != nil {                                            // plans de l'IA : ramenés dans les limites, une fois les accélérations connues

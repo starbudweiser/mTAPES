@@ -90,7 +90,7 @@ private struct Note: View {
 // MARK: États
 
 /// Une ligne de réglage : libellé à gauche, interrupteur à droite, sur toute la largeur.
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let title: String
     @Binding var isOn: Bool
     var body: some View {

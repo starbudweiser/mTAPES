@@ -219,6 +219,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             exit(0)
         }
+        if opt("--view") == "pointer" {
+            var c = FinishingSpec.Cursor()
+            c.style = opt("--style"); c.color = opt("--color").flatMap { FinishingSpec.Cursor.rgb(hex: $0) }; c.click = opt("--click"); c.halo = args.contains("--halo"); c.shadow = args.contains("--shadow")
+            let v = PointerPanel(cursor: c) { _ in }.padding(Socle.M.space4).frame(width: CGFloat(Double(opt("--width") ?? "420") ?? 420)).background(Socle.C.bg).environment(\.colorScheme, scheme == "light" ? .light : .dark)
+            let r = ImageRenderer(content: v); r.scale = 2
+            if let image = r.nsImage, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: path)); print("RENDER OK \(path)")
+            }
+            exit(0)
+        }
         if opt("--view") == "ai" {
             // Rendu de la fenêtre « Pilotage par IA » : les réglages sont forcés le temps du rendu puis rétablis (rien ne reste activé).
             let oldMCP = UserDefaults.standard.bool(forKey: "mcpEnabled"), oldHTTP = UserDefaults.standard.bool(forKey: "mcpHTTPEnabled")

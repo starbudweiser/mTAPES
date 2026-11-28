@@ -21,7 +21,7 @@ In clients that support MCP prompts, pick **edit_demo** to load the full editing
 | `zooms` | `from_s`, `to_s`, `x`, `y`, `scale` | scale 1.1–1.8, held ≥ 4 s of film, at most 7 camera moves per minute and 60 % of the film (extra ones are dropped and reported) |
 | `speeds` | `from_s`, `to_s`, `factor` | factor 0.25–16, ≥ 0.5 s, no overlap |
 | `captions` | `from_s`, `to_s`, `text` | ≤ 80 characters, ≥ 0.5 s |
-| `cursor` | `show`, `ripple`, `size_percent` | 50–300 |
+| `cursor` | `show`, `style` (arrow, modern, hand, pen, dot, ring, crosshair, pixel), `color` (#RRGGBB), `click` (none, ring, pulse, double, spark), `halo`, `shadow`, `size_percent` | size 50–300; leave it out to keep the user's own pointer |
 
 Times are seconds of the raw take. Omitted sections keep the current plan. Everything is validated and clamped; the reply lists `warnings` and the final `film_duration_s`. The raw take is never modified.
 
