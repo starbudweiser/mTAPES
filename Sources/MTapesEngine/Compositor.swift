@@ -14,6 +14,7 @@ final class FinishingContext: @unchecked Sendable {
     let source: CGSize                       // pixels de la prise
     let canvas: CGSize
     let timeline: FinishingSpec.Timeline
+    let pointerPath: PointerPath?            // prise d'IA : pointeur recréé d'après les actions annoncées ; nil : vraie souris
     let cameraPath: CameraPath?              // nil : montage ancien (zooms indépendants)
     let screenRect: CGRect                   // zone de la prise dans le canevas (repère Core Image : origine en bas à gauche)
     let pointer: [(t: Double, nx: Double, ny: Double)]
@@ -26,7 +27,7 @@ final class FinishingContext: @unchecked Sendable {
     private var captionCache: [String: CIImage] = [:]
     private let lock = NSLock()
 
-    init(spec: FinishingSpec, meta: TapeMeta, sourceSize: CGSize, sourceDuration: Double, events: [TapeEvent], pointerSamples: [(t: Double, x: Double, y: Double)]) {
+    init(spec: FinishingSpec, meta: TapeMeta, sourceSize: CGSize, sourceDuration: Double, events: [TapeEvent], pointerSamples: [(t: Double, x: Double, y: Double)], syntheticPointer: Bool = false) {
         self.spec = spec
         self.outputP3 = (spec.colors ?? meta.colorSpace ?? "srgb") == "p3"
         self.source = sourceSize
@@ -70,6 +71,11 @@ final class FinishingContext: @unchecked Sendable {
             return (e.t, nx, ny)
         }
 
+        if syntheticPointer {
+            pointerPath = PointerPath(actions: events.filter(AIPointer.isAction).map { e in let n = norm(e.x!, e.y!, e.t); return (e.t, n.0, n.1, e.kind) },
+                                      timeline: timeline, size: CGSize(width: b.count == 4 ? b[2] : 1, height: b.count == 4 ? b[3] : 1))
+        } else { pointerPath = nil }
+
         // Fond : dégradé vertical ; ombre douce sous la prise.
         let top = CIColor(red: CGFloat(spec.canvas.backgroundTop[0]), green: CGFloat(spec.canvas.backgroundTop[1]), blue: CGFloat(spec.canvas.backgroundTop[2]))
         let bottom = CIColor(red: CGFloat(spec.canvas.backgroundBottom[0]), green: CGFloat(spec.canvas.backgroundBottom[1]), blue: CGFloat(spec.canvas.backgroundBottom[2]))
@@ -98,7 +104,7 @@ final class FinishingContext: @unchecked Sendable {
     func render(sourceBuffer: CVPixelBuffer, outputTime c: Double) -> CIImage {
         let s = timeline.sourceTime(forOutput: c)
         let srcW = source.width, srcH = source.height
-        let cur = cursorPosition(at: s)
+        let cur = pointerPath.map { let p = $0.position(at: c); return (Double(p.x), Double(p.y)) } ?? cursorPosition(at: s)
 
         // Région visible de la prise (zoom).
         var (z, fx, fy) = spec.zoomState(at: s)
@@ -146,7 +152,10 @@ final class FinishingContext: @unchecked Sendable {
 
         // Curseur.
         if spec.cursor.show, let cur, let p = place(cur.0, cur.1) {
-            out = cursorSprite.transformed(by: CGAffineTransform(translationX: p.x, y: p.y - cursorHeight)).composited(over: out)
+            let press = CGFloat(pointerPath?.pressScale(at: c) ?? 1)                  // le pointeur s'enfonce un peu au clic, autour de sa pointe
+            out = cursorSprite.transformed(by: CGAffineTransform(translationX: 0, y: -cursorHeight))
+                .transformed(by: CGAffineTransform(scaleX: press, y: press))
+                .transformed(by: CGAffineTransform(translationX: p.x, y: p.y)).composited(over: out)
         }
 
         // Légende.
@@ -300,7 +309,7 @@ public enum Finisher {
 
     public static func plan(_ package: TapePackage, preset: FinishingPreset, ratio: String? = nil) throws -> FinishingSpec {
         let meta = try package.readMeta()
-        let events = (try? EventLog.decode(Data(contentsOf: package.eventsURL))) ?? []
+        let events = AIPointer.prepare(package).events
         let screen = ScreenActivity(rawURL: package.rawURL)
         return Planner.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), preset: preset, ratio: ratio)
     }
@@ -309,7 +318,7 @@ public enum Finisher {
     static func reframed(_ saved: FinishingSpec, for preset: FinishingPreset, package: TapePackage) -> FinishingSpec {
         var s = saved.adapted(to: preset)
         guard s.camera != nil, saved.canvas.fill != s.canvas.fill, s.zooms.allSatisfy({ $0.source == "auto" }), let meta = try? package.readMeta() else { return s }
-        let events = (try? EventLog.decode(Data(contentsOf: package.eventsURL))) ?? []
+        let events = AIPointer.prepare(package).events
         let screen = ScreenActivity(rawURL: package.rawURL)
         s.zooms = CameraDirector.plan(.init(meta: meta, events: events, activity: { screen.changed(from: $0, to: $1) }), canvas: s.canvas, speeds: s.speeds)
         return s
@@ -391,8 +400,7 @@ public enum Finisher {
 
     static func build(_ package: TapePackage, spec: FinishingSpec, withAudio: Bool = true) async throws -> Built {
         let meta = try package.readMeta()
-        let events = (try? EventLog.decode(Data(contentsOf: package.eventsURL))) ?? []
-        let pointer = PointerTrack.decode((try? Data(contentsOf: package.pointerURL)) ?? Data()) ?? []
+        let (events, pointer, synthetic) = AIPointer.prepare(package)
 
         let asset = AVURLAsset(url: package.rawURL)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw EngineError.noFrames }
@@ -416,7 +424,7 @@ public enum Finisher {
         }
         let hasAudio = !composition.tracks(withMediaType: .audio).isEmpty
 
-        let context = FinishingContext(spec: spec, meta: meta, sourceSize: size, sourceDuration: seconds, events: events, pointerSamples: pointer)
+        let context = FinishingContext(spec: spec, meta: meta, sourceSize: size, sourceDuration: seconds, events: events, pointerSamples: pointer, syntheticPointer: synthetic)
         let video = AVMutableVideoComposition()
         video.frameDuration = CMTime(value: 1, timescale: CMTimeScale(spec.fps))
         video.renderSize = CGSize(width: spec.canvas.width, height: spec.canvas.height)

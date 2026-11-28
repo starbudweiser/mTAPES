@@ -227,6 +227,74 @@ final class FinishingTests: XCTestCase {
         XCTAssertGreaterThan(m.shortestRest, 2); XCTAssertLessThan(m.peakSpeed, 2.5)
     }
 
+    func testSyntheticPointerOnlyWhenTheRealMouseIsElsewhere() {
+        let marks = [TapeEvent(t: 3, kind: "click", x: 500, y: 300, source: "declared"), TapeEvent(t: 6, kind: "click", x: 900, y: 600, source: "declared")]
+        XCTAssertTrue(AIPointer.isSynthetic(events: marks, pointer: [(0, 10, 10), (5, 12, 10)]))
+        XCTAssertFalse(AIPointer.isSynthetic(events: marks, pointer: [(0, 10, 10), (2.8, 505, 302), (5.7, 898, 603)]))      // l'IA pilote la vraie souris
+        XCTAssertFalse(AIPointer.isSynthetic(events: marks, pointer: [(0, 500, 300), (1, 500, 300), (5.5, 900, 600)]))      // posée d'avance
+        XCTAssertFalse(AIPointer.isSynthetic(events: [TapeEvent(t: 3, kind: "click", x: 500, y: 300, source: "detected")], pointer: []))   // prise manuelle
+    }
+
+    private func pointerPath(_ speeds: [FinishingSpec.Speed] = [], _ a: [(Double, Double, Double)]) -> (PointerPath, FinishingSpec.Timeline) {
+        let t = FinishingSpec.Timeline(speeds: speeds, sourceDuration: 60)
+        return (PointerPath(actions: a.map { ($0.0, $0.1, $0.2, "click") }, timeline: t, size: CGSize(width: 1400, height: 900))!, t)
+    }
+
+    func testPointerIsSettledOnEveryClickAndStillAfter() {
+        let acts = [(2.0, 0.2, 0.3), (6.0, 0.8, 0.7), (9.0, 0.82, 0.7), (20.0, 0.1, 0.9)]
+        let (p, t) = pointerPath([.init(t0: 10, t1: 19, factor: 8)], acts)
+        for a in acts {
+            let c = t.outputTime(forSource: a.0)
+            for d in [-0.1, 0, 0.2] {
+                XCTAssertEqual(p.position(at: c + d).x, a.1, accuracy: 1e-9); XCTAssertEqual(p.position(at: c + d).y, a.2, accuracy: 1e-9)
+            }
+            XCTAssertLessThan(p.pressScale(at: c), 0.9); XCTAssertEqual(p.pressScale(at: c + 1), 1)
+        }
+    }
+
+    /// Geste naturel : pas de saut, élan rapide puis ralenti, légère courbe, départ et arrivée à l'arrêt.
+    func testPointerMoveIsNatural() {
+        let (p, _) = pointerPath([], [(3.0, 0.2, 0.2), (8.0, 0.8, 0.8)])
+        let m = p.moves[1], n = 200
+        let step = (m.c1 - m.c0) / Double(n)
+        let pts: [CGPoint] = (0...n).map { p.position(at: m.c0 + step * Double($0)) }
+        var v: [Double] = []
+        for i in 1..<pts.count { v.append(hypot(Double(pts[i].x - pts[i - 1].x) * 1400, Double(pts[i].y - pts[i - 1].y) * 900)) }
+        let peak = v.indices.max { v[$0] < v[$1] }!
+        XCTAssertGreaterThan(peak, n / 4); XCTAssertLessThan(peak, n / 2)             // pic avant la mi-course
+        XCTAssertLessThan(v.first!, v[peak] * 0.1); XCTAssertLessThan(v.last!, v[peak] * 0.1)
+        var rising = 0                                                                // une seule accélération
+        for i in 1..<v.count where v[i] > v[i - 1] + 1e-9 && i > peak + 2 { rising += 1 }
+        XCTAssertEqual(rising, 0)
+        var off = 0.0                                                                 // écart à la ligne droite
+        for q in pts {
+            let ax = (Double(q.x) - 0.2) * 1400, ay = (Double(q.y) - 0.2) * 900
+            off = max(off, abs(ax * 540 - ay * 840) / hypot(840, 540))
+        }
+        XCTAssertGreaterThan(off, 15); XCTAssertLessThan(off, 45)
+        XCTAssertGreaterThan(PointerPath.duration(1000), PointerPath.duration(100))
+        XCTAssertLessThan(m.c1 - m.c0, 1.2)
+    }
+
+    func testPointerKeepsUpWithRapidClicks() {
+        var rapid: [(Double, Double, Double)] = []
+        for i in 0..<20 { rapid.append((1 + Double(i) * 0.12, i % 2 == 0 ? 0.1 : 0.9, 0.5)) }
+        let (p, _) = pointerPath([], rapid)
+        var last = p.position(at: 0)
+        for c in stride(from: 0.0, through: 12, by: 1.0 / 60) { let q = p.position(at: c); XCTAssertLessThan(abs(q.x - last.x), 0.5); last = q }
+        XCTAssertNil(PointerPath(actions: [], timeline: .init(speeds: [], sourceDuration: 5), size: CGSize(width: 10, height: 10)))
+    }
+
+    func testActionTimingFollowsTheScreenReaction() {
+        func s(_ on: ClosedRange<Double>) -> [(t: Double, on: Bool)] { stride(from: 0.0, through: 1.6, by: 1.0 / 30).map { ($0, on.contains($0)) } }
+        XCTAssertEqual(ActionTiming.firstOnset(s(0.6...0.8)) ?? -1, 0.6, accuracy: 0.04)
+        XCTAssertNil(ActionTiming.firstOnset(s(0...1.6)))                             // vidéo en lecture
+        XCTAssertNil(ActionTiming.firstOnset(s(5...6)))                               // rien ne bouge
+        let r = ActionTiming.resolve(marks: [1, 5, 9, 13], found: [0.4, 4.4, nil, 12.5])
+        XCTAssertEqual(r[0], 0.4, accuracy: 1e-9); XCTAssertEqual(r[2], 8.4, accuracy: 0.11)   // retard médian
+        XCTAssertEqual(ActionTiming.resolve(marks: [1, 5], found: [nil, nil]), [1, 5])
+    }
+
     func testScreenActivityFindsTheChangedBox() {
         let w = ScreenActivity.columns * ScreenActivity.cell, h = ScreenActivity.rows * ScreenActivity.cell
         let a = [UInt8](repeating: 20, count: w * h); var b = a
