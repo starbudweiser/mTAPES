@@ -107,7 +107,7 @@ Cursor, Gemini CLI) ou commande à copier, depuis l'écran Pilotage IA.
 ## 6. Silence, permissions, performance
 
 - Autorisations : Enregistrement de l'écran (obligatoire), Surveillance de l'entrée (clics réels), Accessibilité (encadrer l'élément
-  cliqué, facultatif). Signature stable `sKYCRASH Local Signing` : pas de redemande à chaque build.
+  cliqué, facultatif). Signature stable Developer ID : pas de redemande à chaque build.
 - Aucun `activate`, aucun `makeKeyAndOrderFront` pendant une prise ; le tracé de zone utilise un `NSPanel` non activant.
 - Édition de test = premier lancement d'un acheteur (bundle et dossier de données distincts, remise à zéro).
 
