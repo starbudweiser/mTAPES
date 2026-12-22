@@ -128,11 +128,15 @@ final class FinishingContext: @unchecked Sendable {
         var frame = CIImage(cvPixelBuffer: sourceBuffer)
         for b in spec.blurs ?? [] where s >= b.t0 && s <= b.t1 {
             let r = CGRect(x: CGFloat(b.x) * srcW, y: srcH - CGFloat(b.y + b.height) * srcH, width: CGFloat(b.width) * srcW, height: CGFloat(b.height) * srcH)
-            let cell = max(24, min(r.width, r.height) / 2)
-            frame = frame.cropped(to: r).clampedToExtent()
+            // Grain à la mesure de la ligne masquée : illisible, mais aux bords nets et sans déborder.
+            let cell = max(6, min(18, min(r.width, r.height) / 4))
+            let hidden = frame.cropped(to: r).clampedToExtent()
                 .applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: CIVector(x: r.midX, y: r.midY), kCIInputScaleKey: cell])
-                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: cell / 2])
-                .cropped(to: r).composited(over: frame)
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: cell * 0.8])
+                .cropped(to: r)
+            let corner = min(r.width, r.height) * 0.2
+            let shape = CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: r), kCIInputRadiusKey: corner, kCIInputColorKey: CIColor.white])!.outputImage!
+            frame = hidden.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: shape]).cropped(to: frame.extent)
         }
 
         let image = frame.cropped(to: region)

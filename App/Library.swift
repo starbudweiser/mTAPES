@@ -289,7 +289,10 @@ struct EditorPanel: View {
                                 Spacer(minLength: 0)
                                 deleteButton { edit { $0.blurs?.remove(at: i) } }
                             }
-                            BlurBox(url: package.rawURL, blur: b) { n in edit { if $0.blurs?.indices.contains(i) == true { $0.blurs![i] = n } } }
+                            BlurBox(url: package.rawURL, blur: b) { list in edit { s in
+                                guard s.blurs?.indices.contains(i) == true else { return }
+                                s.blurs!.replaceSubrange(i...i, with: list)                  // un masque par ligne de texte trouvée
+                            } }
                         }
                     }
                 }
@@ -441,7 +444,7 @@ struct EditorPanel: View {
 private struct BlurBox: View {
     let url: URL
     let blur: FinishingSpec.Blur
-    let set: (FinishingSpec.Blur) -> Void
+    let set: ([FinishingSpec.Blur]) -> Void
     @State private var image: CGImage?
     @State private var drawing: CGRect?                  // 0…1 pendant le tracé
 
@@ -462,7 +465,10 @@ private struct BlurBox: View {
                             .onEnded { v in
                                 let n = Self.rect(v.startLocation, v.location, in: g.size); drawing = nil
                                 guard n.width >= 0.01, n.height >= 0.01 else { return }
-                                var b = blur; b.x = n.minX; b.y = n.minY; b.width = n.width; b.height = n.height; set(b)
+                                // Le tracé se resserre sur le texte qu'il contient ; sans texte, il est gardé tel quel.
+                                let lines = image.map { TextFinder.boxes(in: $0, region: n) } ?? []
+                                set((lines.isEmpty ? [n] : lines).map { r in
+                                    var b = blur; b.x = r.minX; b.y = r.minY; b.width = r.width; b.height = r.height; return b })
                             })
                     })
                     .frame(maxHeight: 260)
@@ -472,7 +478,7 @@ private struct BlurBox: View {
         }
         .task(id: blur.t0) {
             let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            g.maximumSize = CGSize(width: 1000, height: 1000)
+            g.maximumSize = CGSize(width: 2400, height: 2400)
             image = try? await g.image(at: CMTime(seconds: blur.t0, preferredTimescale: 600)).image
         }
     }

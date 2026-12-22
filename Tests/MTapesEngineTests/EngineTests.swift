@@ -725,7 +725,8 @@ final class RealTakeTests: XCTestCase {
         let package = TapePackage(url: URL(fileURLWithPath: path))
         let d = try package.readMeta().durationSeconds
         let (spec, warnings) = try Montage.apply(package, preset: .release, ratio: nil, arguments: [
-            "cuts": [["from_s": d * 0.4, "to_s": d * 0.6]], "blurs": [["x": 0.05, "y": 0.02, "width": 0.4, "height": 0.1]]])
+            "cuts": [["from_s": d * 0.4, "to_s": d * 0.6]], "blurs": [["text": ProcessInfo.processInfo.environment["MTAPES_TEXT"] ?? "External Changes"]]])
+        print("BLURS", spec.blurs ?? [])
         print("DURATION", d, Montage.describe(spec, duration: d)["film_duration_s"] ?? 0, warnings)
         let sheet = try await ContactSheet.make(package, preset: nil, count: 6)
         try sheet.jpeg.write(to: package.url.deletingLastPathComponent().appendingPathComponent("real.jpg"))
