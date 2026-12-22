@@ -128,15 +128,16 @@ final class FinishingContext: @unchecked Sendable {
         var frame = CIImage(cvPixelBuffer: sourceBuffer)
         for b in spec.blurs ?? [] where s >= b.t0 && s <= b.t1 {
             let r = CGRect(x: CGFloat(b.x) * srcW, y: srcH - CGFloat(b.y + b.height) * srcH, width: CGFloat(b.width) * srcW, height: CGFloat(b.height) * srcH)
-            // Grain à la mesure de la ligne masquée : illisible, mais aux bords nets et sans déborder.
-            let cell = max(6, min(18, min(r.width, r.height) / 4))
-            let hidden = frame.cropped(to: r).clampedToExtent()
-                .applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: CIVector(x: r.midX, y: r.midY), kCIInputScaleKey: cell])
-                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: cell * 0.8])
-                .cropped(to: r)
-            let corner = min(r.width, r.height) * 0.2
-            let shape = CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: r), kCIInputRadiusKey: corner, kCIInputColorKey: CIColor.white])!.outputImage!
-            frame = hidden.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: shape]).cropped(to: frame.extent)
+            // Flou gaussien à la mesure de la ligne : le texte ne se lit plus, sans pavé ni mosaïque. Le bord se fond sur `feather`
+            // autour du rectangle, qui reste entièrement couvert.
+            let soft = max(4, min(18, r.height * 0.22)), feather = max(6, min(28, r.height * 0.45))
+            let around = r.insetBy(dx: -feather * 2, dy: -feather * 2).intersection(frame.extent)
+            let hidden = frame.cropped(to: around).clampedToExtent()
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: soft]).cropped(to: around)
+            let core = r.insetBy(dx: -feather * 0.8, dy: -feather * 0.8)
+            let shape = CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: core), kCIInputRadiusKey: min(core.width, core.height) * 0.4, kCIInputColorKey: CIColor.white])!.outputImage!
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: feather / 3])
+            frame = hidden.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: shape]).cropped(to: frame.extent)
         }
 
         let image = frame.cropped(to: region)
