@@ -77,8 +77,9 @@ public struct FinishingSpec: Codable, Equatable {
         public var y: Double
         public var width: Double
         public var height: Double
-        public init(t0: Double, t1: Double, x: Double, y: Double, width: Double, height: Double) {
-            self.t0 = t0; self.t1 = t1; self.x = x; self.y = y; self.width = width; self.height = height
+        public var opaque: Bool?              // aplat plein au lieu du flou : rien ne se devine (mot de passe, jeton)
+        public init(t0: Double, t1: Double, x: Double, y: Double, width: Double, height: Double, opaque: Bool? = nil) {
+            self.t0 = t0; self.t1 = t1; self.x = x; self.y = y; self.width = width; self.height = height; self.opaque = opaque
         }
     }
 

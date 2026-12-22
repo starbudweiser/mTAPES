@@ -188,9 +188,9 @@ final class FinishingTests: XCTestCase {
         try pkg.writeMeta(meta(duration: 4))
         try await writeStripes(to: pkg.rawURL, seconds: 4)
         let (spec, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: [
-            "speeds": [] as [[String: Any]], "cuts": [["from_s": 1, "to_s": 2]], "blurs": [["x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5], ["x": 2, "y": 0, "width": 0.1, "height": 0.1]],
+            "speeds": [] as [[String: Any]], "cuts": [["from_s": 1, "to_s": 2]], "blurs": [["x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5], ["x": 2, "y": 0, "width": 0.1, "height": 0.1], ["x": 0, "y": 0.8, "width": 0.2, "height": 0.1, "opaque": true]],
             "captions": [["from_s": 0, "to_s": 1, "text": "Essai"]]])
-        XCTAssertEqual(spec.cuts, [.init(t0: 1, t1: 2)]); XCTAssertEqual(spec.blurs?.count, 1); XCTAssertEqual(warnings.count, 1)
+        XCTAssertEqual(spec.cuts, [.init(t0: 1, t1: 2)]); XCTAssertEqual(spec.blurs?.count, 2); XCTAssertEqual(spec.blurs?.last?.opaque, true); XCTAssertEqual(warnings.count, 1)
         XCTAssertEqual(try Finisher.plan(pkg, preset: .short).blurs, spec.blurs)          // recalculer n'efface rien
         XCTAssertEqual(try Finisher.plainSpec(pkg).cuts, spec.cuts)                       // ni la capture simple
         let out = try await Exporter.export(pkg, destination: .release, outputDirectory: dir)
@@ -725,7 +725,7 @@ final class RealTakeTests: XCTestCase {
         let package = TapePackage(url: URL(fileURLWithPath: path))
         let d = try package.readMeta().durationSeconds
         let (spec, warnings) = try Montage.apply(package, preset: .release, ratio: nil, arguments: [
-            "cuts": [["from_s": d * 0.4, "to_s": d * 0.6]], "blurs": [["text": ProcessInfo.processInfo.environment["MTAPES_TEXT"] ?? "External Changes"]]])
+            "cuts": [["from_s": d * 0.4, "to_s": d * 0.6]], "blurs": [["text": ProcessInfo.processInfo.environment["MTAPES_TEXT"] ?? "External Changes", "opaque": ProcessInfo.processInfo.environment["MTAPES_OPAQUE"] != nil]]])
         print("BLURS", spec.blurs ?? [])
         print("DURATION", d, Montage.describe(spec, duration: d)["film_duration_s"] ?? 0, warnings)
         let sheet = try await ContactSheet.make(package, preset: nil, count: 6)

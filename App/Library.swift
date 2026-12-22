@@ -289,6 +289,8 @@ struct EditorPanel: View {
                                 Spacer(minLength: 0)
                                 deleteButton { edit { $0.blurs?.remove(at: i) } }
                             }
+                            Toggle(L.t("ed.blur.opaque"), isOn: Binding(get: { b.opaque == true }, set: { v in edit { if $0.blurs?.indices.contains(i) == true { $0.blurs![i].opaque = v ? true : nil } } }))
+                                .toggleStyle(.switch).tint(Socle.C.accentFill).socle(Socle.T.body).foregroundStyle(Socle.C.text)
                             BlurBox(url: package.rawURL, blur: b) { list in edit { s in
                                 guard s.blurs?.indices.contains(i) == true else { return }
                                 s.blurs!.replaceSubrange(i...i, with: list)                  // un masque par ligne de texte trouvée

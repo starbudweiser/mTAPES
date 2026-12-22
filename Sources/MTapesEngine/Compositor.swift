@@ -128,6 +128,16 @@ final class FinishingContext: @unchecked Sendable {
         var frame = CIImage(cvPixelBuffer: sourceBuffer)
         for b in spec.blurs ?? [] where s >= b.t0 && s <= b.t1 {
             let r = CGRect(x: CGFloat(b.x) * srcW, y: srcH - CGFloat(b.y + b.height) * srcH, width: CGFloat(b.width) * srcW, height: CGFloat(b.height) * srcH)
+            if b.opaque == true {
+                // Aplat à la couleur du fond, lue juste au-dessus (au-dessous en bord d'image), bords nets : aucune forme de lettre ne subsiste.
+                var strip = CGRect(x: r.minX, y: r.maxY, width: r.width, height: 3)
+                if !frame.extent.contains(strip) { strip.origin.y = r.minY - 3 }
+                if !frame.extent.contains(strip) { strip = r.intersection(frame.extent) }
+                let fill = frame.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: strip)]).clampedToExtent()
+                let shape = CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: r), kCIInputRadiusKey: min(r.width, r.height) * 0.2, kCIInputColorKey: CIColor.white])!.outputImage!
+                frame = fill.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: shape]).cropped(to: frame.extent)
+                continue
+            }
             // Flou gaussien à la mesure de la ligne : le texte ne se lit plus, sans pavé ni mosaïque. Le bord se fond sur `feather`
             // autour du rectangle, qui reste entièrement couvert.
             let soft = max(4, min(18, r.height * 0.22)), feather = max(6, min(28, r.height * 0.45))

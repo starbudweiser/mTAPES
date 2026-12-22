@@ -57,7 +57,7 @@ public enum Montage {
             "sped_up": spec.speeds.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "factor": r2($0.factor)] },
             "captions": spec.captions.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "text": $0.text] },
             "cuts": (spec.cuts ?? []).map { ["from_s": r2($0.t0), "to_s": r2($0.t1)] },
-            "blurs": (spec.blurs ?? []).map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "x": r2($0.x), "y": r2($0.y), "width": r2($0.width), "height": r2($0.height)] },
+            "blurs": (spec.blurs ?? []).map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "x": r2($0.x), "y": r2($0.y), "width": r2($0.width), "height": r2($0.height), "opaque": $0.opaque == true] },
         ]
     }
 
@@ -136,7 +136,7 @@ public enum Montage {
                     guard let (t0, t1) = span(times, "blur", minLength: 0.1) else { continue }
                     let found = TextFinder.blurs(for: query, in: package, t0: t0, t1: t1)
                     if found.isEmpty { warnings.append("blur: text \"\(query)\" not found on screen, NOTHING is hidden for it. Check the spelling, or give x, y, width, height.") }
-                    list.append(contentsOf: found.prefix(max(0, maxBlurs - list.count)))
+                    list.append(contentsOf: found.prefix(max(0, maxBlurs - list.count)).map { var m = $0; m.opaque = b["opaque"] as? Bool; return m })
                     continue
                 }
                 guard let x = num(b, "x"), let y = num(b, "y"), let w = num(b, "width"), let h = num(b, "height") else { warnings.append("blur: text, or x, y, width and height, is required, item dropped."); continue }
@@ -146,7 +146,7 @@ public enum Montage {
                 if times["from_s"] == nil { times["from_s"] = 0 }            // sans durée : toute la prise, le choix sûr
                 if times["to_s"] == nil { times["to_s"] = duration }
                 guard let (t0, t1) = span(times, "blur", minLength: 0.1) else { continue }
-                list.append(.init(t0: t0, t1: t1, x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+                list.append(.init(t0: t0, t1: t1, x: x0, y: y0, width: x1 - x0, height: y1 - y0, opaque: b["opaque"] as? Bool))
             }
             if bs.count > maxBlurs { warnings.append("blurs: only the first \(maxBlurs) kept.") }
             spec.blurs = list.isEmpty ? nil : list
@@ -205,7 +205,7 @@ public enum Montage {
     3. Camera: stay WIDE by default. Zoom only when the text would be too small to read and several actions happen in the same place. One zoom per phase, not per click: scale 1.25-1.6, held 5-15 s. The camera glides from one zoom to the next without going back wide. Too much camera motion makes viewers sick: limits (4 s minimum on film, 7 moves per minute, 60 % of the film zoomed, scale 1.8) are enforced and reported in warnings. The close-up must contain the result as well as the click (a dialog that opens elsewhere must not be cropped). If unsure, no zoom. Readability is won at recording time: film a window about 1200-1500 points wide rather than zooming into a huge one.
     4. Cuts: remove fumbles, wrong turns and waits that show nothing (cuts). Never shorter than 0.5 s, it reads as a glitch.
     5. Dead time: speed up every other stretch with no action for more than 2 s (factor 3-8), keeping 0.5-1 s of normal speed on both sides. Never speed up a result the viewer must read (a finished export, a dialog).
-    6. Privacy: hide every email address, token, key, personal name or private path visible on screen (blurs). Give the exact "text" to hide: mTAPES finds it on screen and masks it to the pixel; use x, y, width, height only for what is not text. Without from_s and to_s the mask covers the whole take.
+    6. Privacy: hide every email address, token, key, personal name or private path visible on screen (blurs). Give the exact "text" to hide: mTAPES finds it on screen and masks it to the pixel; use x, y, width, height only for what is not text. For a password, key or token add opaque=true (solid block: a blur still hints at the shape). Without from_s and to_s the mask covers the whole take.
     7. Captions: 6 words at most, imperative or noun phrase ("Choose a folder", "Export as GIF"), one per step, shown 1.5-2.5 s from the action. Reuse your own mark labels; do not invent features that are not on screen.
     8. Ending: hold the final result at least 2 s at normal speed.
     9. Length: aim for 15-45 s for a README GIF, 30-90 s for a release film, under 45 s for a short. Cut tempo, not content.

@@ -22,7 +22,7 @@ In clients that support MCP prompts, pick **edit_demo** to load the full editing
 | `speeds` | `from_s`, `to_s`, `factor` | factor 0.25–16, ≥ 0.5 s, no overlap |
 | `captions` | `from_s`, `to_s`, `text` | ≤ 80 characters, ≥ 0.5 s |
 | `cuts` | `from_s`, `to_s` | ≥ 0.2 s; at least 1 s of film is kept; `[]` restores everything |
-| `blurs` | `text` (the string to hide, found on screen and masked precisely) or `x`, `y`, `width`, `height` (0–1), optional `from_s`, `to_s` | without times, the whole take; applied to every export, simple capture included |
+| `blurs` | `text` (the string to hide, found on screen and masked precisely) or `x`, `y`, `width`, `height` (0–1), optional `opaque` (solid block, for passwords and tokens), `from_s`, `to_s` | without times, the whole take; applied to every export, simple capture included |
 | `cursor` | `show`, `style` (arrow, modern, hand, pen, dot, ring, crosshair, pixel), `color` (#RRGGBB), `click` (none, ring, pulse, double, spark), `halo`, `shadow`, `size_percent` | size 50–300; leave it out to keep the user's own pointer |
 
 Times are seconds of the raw take. Omitted sections keep the current plan. Everything is validated and clamped; the reply lists `warnings` and the final `film_duration_s`. The raw take is never modified.
