@@ -226,6 +226,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             exit(0)
         }
+        if opt("--view") == "editor", let tape = opt("--tape") {
+            // Fenêtre hors écran, jamais affichée : les tâches de l'éditeur (lecture du montage, image du masque) s'exécutent.
+            let content = ScrollView { EditorPanel(url: URL(fileURLWithPath: tape), seconds: Double(opt("--seconds") ?? "4") ?? 4).padding(Socle.M.space4) }
+                .background(Socle.C.bg).environment(\.colorScheme, scheme == "light" ? .light : .dark)
+            let host = NSHostingView(rootView: content)
+            host.frame = NSRect(x: 0, y: 0, width: 560, height: 1500)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            RunLoop.main.run(until: Date().addingTimeInterval(3))
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)); print("RENDER OK \(path)") }
+            }
+            exit(0)
+        }
         if opt("--view") == "pointerwindow" {
             let r = ImageRenderer(content: PointerWindow().environment(\.colorScheme, scheme == "light" ? .light : .dark)); r.scale = 2
             if let image = r.nsImage, let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {

@@ -62,6 +62,26 @@ public struct FinishingSpec: Codable, Equatable {
         public init(t0: Double, t1: Double, text: String) { self.t0 = t0; self.t1 = t1; self.text = text }
     }
 
+    /// Passage retiré du film (raté, attente). Secondes de la prise ; le brut n'est pas touché.
+    public struct Cut: Codable, Equatable {
+        public var t0: Double
+        public var t1: Double
+        public init(t0: Double, t1: Double) { self.t0 = t0; self.t1 = t1 }
+    }
+
+    /// Zone masquée (adresse, jeton, nom). Rectangle 0…1 dans l'image de la prise, origine en haut à gauche.
+    public struct Blur: Codable, Equatable {
+        public var t0: Double
+        public var t1: Double
+        public var x: Double
+        public var y: Double
+        public var width: Double
+        public var height: Double
+        public init(t0: Double, t1: Double, x: Double, y: Double, width: Double, height: Double) {
+            self.t0 = t0; self.t1 = t1; self.x = x; self.y = y; self.width = width; self.height = height
+        }
+    }
+
     /// Son : les pistes enregistrées sont reprises à vitesse normale seulement (les temps morts accélérés sont muets : pas de voix déformée).
     public struct Audio: Codable, Equatable {
         public var enabled: Bool
@@ -82,6 +102,20 @@ public struct FinishingSpec: Codable, Equatable {
     public var colors: String?                // srgb | p3 : espace du film (absent : celui de la prise)
     public var camera: Int?                   // 2 : caméra continue (CameraPath) ; absent : montage ancien, rendu comme avant
     public var audio: Audio?                  // absent : valeurs par défaut (son repris s'il existe)
+    public var cuts: [Cut]?                   // passages retirés
+    public var blurs: [Blur]?                 // zones masquées, dans tous les exports
+
+    /// Coupes triées, réunies et bornées à la prise ; celles qui laisseraient moins d'une seconde de film sont ignorées.
+    public static func normalized(_ cuts: [Cut], sourceDuration: Double) -> [Cut] {
+        var out: [Cut] = [], removed = 0.0
+        for c in cuts.sorted(by: { $0.t0 < $1.t0 }) {
+            let a = max(out.last?.t1 ?? 0, c.t0), b = min(sourceDuration, c.t1)
+            guard b > a, sourceDuration - removed - (b - a) >= 1 else { continue }
+            removed += b - a
+            if let last = out.last, a <= last.t1 { out[out.count - 1].t1 = b } else { out.append(Cut(t0: a, t1: b)) }
+        }
+        return out
+    }
 
     public init(preset: String, fps: Int, canvas: Canvas, cursor: Cursor = .init(), easeSeconds: Double = 0.45,
                 zooms: [Zoom] = [], speeds: [Speed] = [], captions: [Caption] = []) {
@@ -158,7 +192,12 @@ extension FinishingSpec {
         var pieces: [Piece] = []
         public private(set) var outputDuration = 0.0
 
-        public init(speeds: [Speed], sourceDuration: Double) {
+        private var cuts: [Cut] = []
+
+        /// L'instant de la prise est-il dans un passage retiré ?
+        public func isCut(_ s: Double) -> Bool { cuts.contains { s >= $0.t0 && s < $0.t1 } }
+
+        public init(speeds: [Speed], cuts: [Cut] = [], sourceDuration: Double) {
             var cursor = 0.0, out = 0.0
             for sp in speeds.sorted(by: { $0.t0 < $1.t0 }) {
                 let a = max(cursor, sp.t0), b = min(sourceDuration, sp.t1)
@@ -168,6 +207,23 @@ extension FinishingSpec {
                 cursor = b
             }
             if sourceDuration > cursor { pieces.append(Piece(s0: cursor, s1: sourceDuration, c0: out, factor: 1)); out += sourceDuration - cursor }
+            outputDuration = out
+            self.cuts = FinishingSpec.normalized(cuts, sourceDuration: sourceDuration)
+            guard !self.cuts.isEmpty else { return }
+            var kept: [Piece] = []
+            out = 0
+            func keep(_ a: Double, _ b: Double, _ factor: Double) {
+                guard b - a > 1e-6 else { return }
+                kept.append(Piece(s0: a, s1: b, c0: out, factor: factor)); out += (b - a) / factor
+            }
+            for p in pieces {
+                var a = p.s0
+                for c in self.cuts where c.t1 > a && c.t0 < p.s1 {
+                    keep(a, min(c.t0, p.s1), p.factor); a = max(a, c.t1)
+                }
+                keep(a, p.s1, p.factor)
+            }
+            pieces = kept
             outputDuration = out
         }
 
@@ -185,7 +241,7 @@ extension FinishingSpec {
         }
     }
 
-    public func timeline(sourceDuration: Double) -> Timeline { Timeline(speeds: speeds, sourceDuration: sourceDuration) }
+    public func timeline(sourceDuration: Double) -> Timeline { Timeline(speeds: speeds, cuts: cuts ?? [], sourceDuration: sourceDuration) }
 
     /// Zoom à l'instant `t` (secondes de la prise) : échelle et centre, avec entrée et sortie adoucies.
     public func zoomState(at t: Double) -> (scale: Double, fx: Double, fy: Double) {

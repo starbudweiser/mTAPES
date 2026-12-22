@@ -73,7 +73,8 @@ final class FinishingContext: @unchecked Sendable {
         }
 
         if syntheticPointer {
-            pointerPath = PointerPath(actions: events.filter(AIPointer.isAction).map { e in let n = norm(e.x!, e.y!, e.t); return (e.t, n.0, n.1, e.kind) },
+            let film = timeline
+            pointerPath = PointerPath(actions: events.filter { AIPointer.isAction($0) && !film.isCut($0.t) }.map { e in let n = norm(e.x!, e.y!, e.t); return (e.t, n.0, n.1, e.kind) },
                                       timeline: timeline, size: CGSize(width: b.count == 4 ? b[2] : 1, height: b.count == 4 ? b[3] : 1))
         } else { pointerPath = nil }
 
@@ -123,7 +124,18 @@ final class FinishingContext: @unchecked Sendable {
         let cy = min(max(CGFloat(fy) * srcH, rh / 2), srcH - rh / 2)
         let region = CGRect(x: cx - rw / 2, y: srcH - (cy + rh / 2), width: rw, height: rh)      // repère Core Image
 
-        let image = CIImage(cvPixelBuffer: sourceBuffer).cropped(to: region)
+        // Masques : appliqués à la prise elle-même, ils suivent le zoom.
+        var frame = CIImage(cvPixelBuffer: sourceBuffer)
+        for b in spec.blurs ?? [] where s >= b.t0 && s <= b.t1 {
+            let r = CGRect(x: CGFloat(b.x) * srcW, y: srcH - CGFloat(b.y + b.height) * srcH, width: CGFloat(b.width) * srcW, height: CGFloat(b.height) * srcH)
+            let cell = max(24, min(r.width, r.height) / 2)
+            frame = frame.cropped(to: r).clampedToExtent()
+                .applyingFilter("CIPixellate", parameters: [kCIInputCenterKey: CIVector(x: r.midX, y: r.midY), kCIInputScaleKey: cell])
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: cell / 2])
+                .cropped(to: r).composited(over: frame)
+        }
+
+        let image = frame.cropped(to: region)
             .transformed(by: CGAffineTransform(translationX: -region.minX, y: -region.minY))
         let scale = screenRect.height / rh
         let scaled = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: (screenRect.width / rw) / scale])
@@ -145,7 +157,7 @@ final class FinishingContext: @unchecked Sendable {
         if let clickSprite {
             let scaleUI = canvas.width / 1920
             let delays: [Double] = spec.cursor.clickValue == .double ? [0, 0.14] : [0]
-            for k in clicks where s >= k.t && s <= k.t + 0.75 {
+            for k in clicks where s >= k.t && s <= k.t + 0.75 && !timeline.isCut(k.t) {
                 guard let p = place(k.nx, k.ny) else { continue }
                 for d in delays {
                     let prog = (s - k.t - d) / 0.55
@@ -296,10 +308,17 @@ public enum Finisher {
         // Un pointeur choisi pour cette prise est gardé ; sinon rien n'est figé : celui de toutes les prises s'applique au rendu (CursorDefaults.effective).
         let saved = (try? Data(contentsOf: package.finishingURL)).flatMap { try? JSONDecoder().decode(FinishingSpec.self, from: $0) }?.cursor
         if let saved, saved.style != nil { spec.cursor = saved }
+        // Coupes et masques sont des décisions de l'utilisateur ou de l'IA : recalculer le montage ne les efface jamais.
+        keepEdits(&spec, from: package)
         return spec
     }
 
     /// Montage enregistré, au format d'une autre destination. Passer de l'horizontal au vertical (ou l'inverse) refait les plans de caméra automatiques ; ceux de l'IA ou à la main restent.
+    static func keepEdits(_ spec: inout FinishingSpec, from package: TapePackage) {
+        guard let saved = (try? Data(contentsOf: package.finishingURL)).flatMap({ try? JSONDecoder().decode(FinishingSpec.self, from: $0) }) else { return }
+        spec.cuts = saved.cuts; spec.blurs = saved.blurs
+    }
+
     static func reframed(_ saved: FinishingSpec, for preset: FinishingPreset, package: TapePackage) -> FinishingSpec {
         var s = saved.adapted(to: preset)
         guard s.camera != nil, saved.canvas.fill != s.canvas.fill, s.zooms.allSatisfy({ $0.source == "auto" }), let meta = try? package.readMeta() else { return s }
@@ -315,6 +334,7 @@ public enum Finisher {
         var spec = FinishingSpec(preset: FinishingPreset.plain.rawValue, fps: max(1, min(60, meta.maxFPS)),
                                  canvas: FinishingPreset.plain.canvas, cursor: .init(show: true, sizePercent: 100, smoothing: 0, ripple: false))
         spec.canvas.width = meta.width; spec.canvas.height = meta.height
+        keepEdits(&spec, from: package)
         return spec
     }
 
@@ -402,6 +422,13 @@ public enum Finisher {
             let t0 = max(0, sp.t0), t1 = min(seconds, sp.t1)
             composition.scaleTimeRange(CMTimeRange(start: CMTime(seconds: t0, preferredTimescale: 600), duration: CMTime(seconds: t1 - t0, preferredTimescale: 600)),
                                        toDuration: CMTime(seconds: (t1 - t0) / sp.factor, preferredTimescale: 600))
+        }
+
+        // Coupes : retirées du film accéléré, de la fin vers le début pour ne pas décaler les suivantes.
+        let speedOnly = FinishingSpec.Timeline(speeds: spec.speeds, sourceDuration: seconds)
+        for cut in FinishingSpec.normalized(spec.cuts ?? [], sourceDuration: seconds).reversed() {
+            let a = speedOnly.outputTime(forSource: cut.t0), b = speedOnly.outputTime(forSource: cut.t1)
+            composition.removeTimeRange(CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600), end: CMTime(seconds: b, preferredTimescale: 600)))
         }
 
         let videoDuration = composition.duration

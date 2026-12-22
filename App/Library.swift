@@ -270,6 +270,29 @@ struct EditorPanel: View {
                         }
                     }
                 }
+                group(L.t("ed.cuts"), empty: (spec.cuts ?? []).isEmpty, add: { edit { $0.cuts = ($0.cuts ?? []) + [.init(t0: 0, t1: min(2, seconds))] } }) {
+                    ForEach(Array((spec.cuts ?? []).enumerated()), id: \.offset) { i, c in
+                        HStack(spacing: Socle.M.space2) {
+                            num(L.t("ed.f.from"), c.t0) { x in edit { if $0.cuts?.indices.contains(i) == true { $0.cuts![i].t0 = clampT(x, below: $0.cuts![i].t1) } } }
+                            num(L.t("ed.f.to"), c.t1) { x in edit { if $0.cuts?.indices.contains(i) == true { $0.cuts![i].t1 = clampT(x, above: $0.cuts![i].t0) } } }
+                            Spacer(minLength: 0)
+                            deleteButton { edit { $0.cuts?.remove(at: i) } }
+                        }
+                    }
+                }
+                group(L.t("ed.blurs"), empty: (spec.blurs ?? []).isEmpty, add: { edit { $0.blurs = ($0.blurs ?? []) + [.init(t0: 0, t1: seconds, x: 0.35, y: 0.45, width: 0.3, height: 0.08)] } }) {
+                    ForEach(Array((spec.blurs ?? []).enumerated()), id: \.offset) { i, b in
+                        VStack(alignment: .leading, spacing: Socle.M.space1_5) {
+                            HStack(spacing: Socle.M.space2) {
+                                num(L.t("ed.f.from"), b.t0) { x in edit { if $0.blurs?.indices.contains(i) == true { $0.blurs![i].t0 = clampT(x, below: $0.blurs![i].t1) } } }
+                                num(L.t("ed.f.to"), b.t1) { x in edit { if $0.blurs?.indices.contains(i) == true { $0.blurs![i].t1 = clampT(x, above: $0.blurs![i].t0) } } }
+                                Spacer(minLength: 0)
+                                deleteButton { edit { $0.blurs?.remove(at: i) } }
+                            }
+                            BlurBox(url: package.rawURL, blur: b) { n in edit { if $0.blurs?.indices.contains(i) == true { $0.blurs![i] = n } } }
+                        }
+                    }
+                }
                 group(L.t("ed.captions"), empty: spec.captions.isEmpty, add: { edit { $0.captions.append(.init(t0: 0, t1: min(2, seconds), text: L.t("ed.newcaption"))) } }) {
                     ForEach(Array(spec.captions.enumerated()), id: \.offset) { i, c in
                         VStack(alignment: .leading, spacing: Socle.M.space1_5) {
@@ -413,6 +436,54 @@ struct EditorPanel: View {
     }
 }
 
+
+/// Image de la prise au début du masque : on y trace le rectangle à cacher.
+private struct BlurBox: View {
+    let url: URL
+    let blur: FinishingSpec.Blur
+    let set: (FinishingSpec.Blur) -> Void
+    @State private var image: CGImage?
+    @State private var drawing: CGRect?                  // 0…1 pendant le tracé
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Socle.M.space1) {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                    .overlay(GeometryReader { g in
+                        let r = drawing ?? CGRect(x: blur.x, y: blur.y, width: blur.width, height: blur.height)
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.contentShape(Rectangle())
+                            Rectangle().fill(Socle.C.accentFill.opacity(0.35)).overlay(Rectangle().stroke(Socle.C.accentText, lineWidth: 1.5))
+                                .frame(width: r.width * g.size.width, height: r.height * g.size.height)
+                                .offset(x: r.minX * g.size.width, y: r.minY * g.size.height)
+                        }
+                        .gesture(DragGesture(minimumDistance: 3)
+                            .onChanged { v in drawing = Self.rect(v.startLocation, v.location, in: g.size) }
+                            .onEnded { v in
+                                let n = Self.rect(v.startLocation, v.location, in: g.size); drawing = nil
+                                guard n.width >= 0.01, n.height >= 0.01 else { return }
+                                var b = blur; b.x = n.minX; b.y = n.minY; b.width = n.width; b.height = n.height; set(b)
+                            })
+                    })
+                    .frame(maxHeight: 260)
+                    .accessibilityLabel(L.t("ed.blur.draw"))
+                Text(L.t("ed.blur.draw")).socle(Socle.T.meta).foregroundStyle(Socle.C.textSubtle).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: blur.t0) {
+            let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            g.maximumSize = CGSize(width: 1000, height: 1000)
+            image = try? await g.image(at: CMTime(seconds: blur.t0, preferredTimescale: 600)).image
+        }
+    }
+
+    private static func rect(_ a: CGPoint, _ b: CGPoint, in size: CGSize) -> CGRect {
+        func n(_ v: CGFloat, _ max_: CGFloat) -> Double { Double(min(1, max(0, v / max(1, max_)))) }
+        let x0 = n(min(a.x, b.x), size.width), x1 = n(max(a.x, b.x), size.width)
+        let y0 = n(min(a.y, b.y), size.height), y1 = n(max(a.y, b.y), size.height)
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+}
 
 private struct NumField: View {
     let value: Double

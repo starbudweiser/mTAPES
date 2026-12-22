@@ -14,7 +14,7 @@ public struct MCPCore: Sendable {
     do the work, calling tapes_mark right after EACH action you perform (click, type, scroll, key) with its screen position and a short human label, \
     and tapes_mark kind=chapter at the start of each phase -> tapes_stop. Marks become the editing script: zooms and captions follow them, so label them well \
     (e.g. "Choose a folder", not "click"). Coordinates are in points; use space=window for positions relative to the filmed window's top-left corner. \
-    After tapes_stop, for the best result edit it yourself: tapes_summary -> tapes_apply_plan (see prompt edit_demo). Or quickly: tapes_finish (plans zooms on your marked actions, speeds up dead time, captions from your labels; optional) -> tapes_export with destination readme (light GIF for a README), release (1080p MP4) or short (vertical 9:16 MP4). \
+    After tapes_stop, for the best result edit it yourself: tapes_summary -> tapes_apply_plan -> tapes_preview to check the pictures (see prompt edit_demo). Or quickly: tapes_finish (plans zooms on your marked actions, speeds up dead time, captions from your labels; optional) -> tapes_export with destination readme (light GIF for a README), release (1080p MP4) or short (vertical 9:16 MP4). \
     If the Mac sleeps or the screen locks, mTAPES stops and saves the take by itself: tapes_status and tapes_stop then report stopped_by and the take path. Never leave a take running: always call tapes_stop (a take also stops by itself after max_seconds, default 600). One take at a time.
     """
 
@@ -78,7 +78,17 @@ public struct MCPCore: Sendable {
                 "zooms": ["type": "array", "description": "Camera close-ups, rare: one per phase, 5-15 s each, none if the picture is readable as is.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "scale": ["type": "number", "description": "1.1-1.8, usually 1.25-1.6"], "x": ["type": "number"], "y": ["type": "number"]], "required": ["from_s", "to_s", "x", "y"]]],
                 "speeds": ["type": "array", "description": "Ranges played faster (dead time).", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "factor": ["type": "number", "description": "0.25-16, usually 3-8"]], "required": ["from_s", "to_s", "factor"]]],
                 "captions": ["type": "array", "description": "Short text pills.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"], "text": ["type": "string"]], "required": ["from_s", "to_s", "text"]]],
+                "cuts": ["type": "array", "description": "Ranges removed from the film (fumbles, empty waits). [] restores everything.", "items": ["type": "object", "properties": ["from_s": ["type": "number"], "to_s": ["type": "number"]], "required": ["from_s", "to_s"]]],
+                "blurs": ["type": "array", "description": "Areas hidden in every export (email, token, name). x, y = top-left corner and width, height, all 0-1 across the raw image. Without from_s/to_s: the whole take.", "items": ["type": "object", "properties": ["x": ["type": "number"], "y": ["type": "number"], "width": ["type": "number"], "height": ["type": "number"], "from_s": ["type": "number"], "to_s": ["type": "number"]], "required": ["x", "y", "width", "height"]]],
                 "cursor": ["type": "object", "properties": ["show": ["type": "boolean"], "ripple": ["type": "boolean"], "size_percent": ["type": "number"], "style": ["type": "string", "enum": CursorStyle.allCases.map(\.rawValue)], "color": ["type": "string", "description": "#RRGGBB"], "click": ["type": "string", "enum": ClickEffect.allCases.map(\.rawValue)], "halo": ["type": "boolean"], "shadow": ["type": "boolean"]], "description": "Pointer look. Omit it to keep the user's own pointer."],
+             ], required: ["tape_path"])],
+            ["name": "tapes_preview",
+             "description": "LOOK at your edit before exporting: renders the finished film (frame, zooms, captions, cuts, blurs) as one contact sheet, each picture labelled with its film time and raw-take time. Fix what is wrong with tapes_apply_plan (raw times), then look again.",
+             "inputSchema": schema([
+                "tape_path": ["type": "string"],
+                "count": ["type": "integer", "description": "Pictures spread over the film (4-16, default 9)."],
+                "times": ["type": "array", "items": ["type": "number"], "description": "Or exact instants in seconds of the FILM, up to 16."],
+                "preset": ["type": "string", "enum": ["readme", "release", "short"], "description": "Which look to preview (default: the current plan)."],
              ], required: ["tape_path"])],
             ["name": "tapes_export",
              "description": "Render the finished demo. destination: readme = light GIF (about 960 px, under 9.5 MB) for a README; release = 1920x1080 MP4 for a GitHub release; short = vertical 1080x1920 MP4 for social networks; plain = simple capture, the take as is (original size, no zoom, no speed-up, no frame) as MP4. Takes about the length of the video to render; returns the file path, size and duration.",
@@ -132,7 +142,7 @@ public struct MCPCore: Sendable {
             var arguments = params["arguments"] as? [String: Any] ?? [:]
             arguments["mcp_client"] = clientName
             let (text, isError): (String, Bool)
-            if ["tapes_finish", "tapes_export", "tapes_summary", "tapes_apply_plan"].contains(name) {
+            if ["tapes_finish", "tapes_export", "tapes_summary", "tapes_apply_plan", "tapes_preview"].contains(name) {
                 let (t, e, images) = await callLocal(name: name, arguments: arguments, clientName: clientName)
                 var content: [[String: Any]] = [["type": "text", "text": t]]
                 content.append(contentsOf: images)
@@ -195,6 +205,12 @@ public struct MCPCore: Sendable {
                     images = shots.map { ["type": "image", "data": $0.jpeg.base64EncodedString(), "mimeType": "image/jpeg"] }
                 }
                 return (json(out), false, images)
+            }
+            if name == "tapes_preview" {
+                let sheet = try await ContactSheet.make(package, preset: (arguments["preset"] as? String).flatMap(FinishingPreset.init), count: (arguments["count"] as? NSNumber)?.intValue ?? 9,
+                                                        times: (arguments["times"] as? [NSNumber])?.map(\.doubleValue))
+                return (json(["film_duration_s": Montage.r2(sheet.duration), "pictures": sheet.pictures.map { ["film_s": Montage.r2($0.film), "take_s": Montage.r2($0.take)] }]), false,
+                        [["type": "image", "data": sheet.jpeg.base64EncodedString(), "mimeType": "image/jpeg"]])
             }
             if name == "tapes_apply_plan" {
                 let preset = FinishingPreset(rawValue: arguments["preset"] as? String ?? "release") ?? .release

@@ -33,7 +33,7 @@ init = rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "
 check(init["result"]["serverInfo"]["name"] == "mtapes" and "instructions" in init["result"], "initialize : nom du serveur et instructions")
 rpc("notifications/initialized", notify=True)
 tools = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
-check(sorted(tools) == sorted(["tapes_list_targets", "tapes_start", "tapes_mark", "tapes_status", "tapes_stop", "tapes_list", "tapes_finish", "tapes_export", "tapes_summary", "tapes_apply_plan"]), f"tools/list : {len(tools)} outils")
+check(sorted(tools) == sorted(["tapes_list_targets", "tapes_start", "tapes_mark", "tapes_status", "tapes_stop", "tapes_list", "tapes_finish", "tapes_export", "tapes_summary", "tapes_apply_plan", "tapes_preview"]), f"tools/list : {len(tools)} outils")
 check(rpc("ping")["result"] == {}, "ping")
 check("error" in rpc("inconnu"), "méthode inconnue : erreur JSON-RPC")
 

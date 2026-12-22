@@ -172,6 +172,62 @@ final class FinishingTests: XCTestCase {
         XCTAssertEqual(t.sourceTime(forOutput: 5), 11, accuracy: 1e-9)
     }
 
+    func testCutsShortenTheTimeline() {
+        let t = FinishingSpec.Timeline(speeds: [.init(t0: 2, t1: 10, factor: 4)], cuts: [.init(t0: 1, t1: 3), .init(t0: 11, t1: 20)], sourceDuration: 12)
+        XCTAssertEqual(t.outputDuration, 1 + 7.0 / 4 + 1, accuracy: 1e-9)     // 1 s gardée, 7 s ÷ 4, puis 10 à 11
+        XCTAssertEqual(t.outputTime(forSource: 2), 1, accuracy: 1e-9)         // un instant coupé tombe au raccord
+        XCTAssertEqual(t.sourceTime(forOutput: 1.25), 4, accuracy: 1e-9)
+        XCTAssertTrue(t.isCut(2)); XCTAssertFalse(t.isCut(3))
+        XCTAssertTrue(FinishingSpec.normalized([.init(t0: 0, t1: 12)], sourceDuration: 12).isEmpty)
+    }
+
+    func testCutsAndBlursAreValidatedKeptAndRendered() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mtapes-cut-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pkg = try TapePackage.create(in: dir, name: "c")
+        try pkg.writeMeta(meta(duration: 4))
+        try await writeStripes(to: pkg.rawURL, seconds: 4)
+        let (spec, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: [
+            "speeds": [] as [[String: Any]], "cuts": [["from_s": 1, "to_s": 2]], "blurs": [["x": 0.25, "y": 0.25, "width": 0.5, "height": 0.5], ["x": 2, "y": 0, "width": 0.1, "height": 0.1]],
+            "captions": [["from_s": 0, "to_s": 1, "text": "Essai"]]])
+        XCTAssertEqual(spec.cuts, [.init(t0: 1, t1: 2)]); XCTAssertEqual(spec.blurs?.count, 1); XCTAssertEqual(warnings.count, 1)
+        XCTAssertEqual(try Finisher.plan(pkg, preset: .short).blurs, spec.blurs)          // recalculer n'efface rien
+        XCTAssertEqual(try Finisher.plainSpec(pkg).cuts, spec.cuts)                       // ni la capture simple
+        let out = try await Exporter.export(pkg, destination: .release, outputDirectory: dir)
+        let seconds = try await AVURLAsset(url: URL(fileURLWithPath: out.path)).load(.duration).seconds
+        XCTAssertEqual(seconds, 3, accuracy: 0.1)
+        let sheet = try await ContactSheet.make(pkg, preset: nil, count: 4)
+        XCTAssertEqual(sheet.pictures.count, 4); XCTAssertEqual(sheet.duration, 3, accuracy: 0.05)
+        XCTAssertEqual(sheet.pictures[1].take, 2.125, accuracy: 0.01)
+        if let keep = ProcessInfo.processInfo.environment["MTAPES_SHEET"] { try sheet.jpeg.write(to: URL(fileURLWithPath: keep)) }
+    }
+
+    /// Film d'essai : bandes verticales fines (illisibles une fois masquées), couleur qui change à chaque seconde.
+    private func writeStripes(to url: URL, seconds: Int) async throws {
+        let w = 640, h = 360
+        let writer = try AVAssetWriter(url: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                                                           kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+        writer.add(input); XCTAssertTrue(writer.startWriting()); writer.startSession(atSourceTime: .zero)
+        for f in 0..<(seconds * 10) {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, nil, &made)
+            let buffer = try XCTUnwrap(made)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(buffer)
+            for y in 0..<h { for x in 0..<w {
+                let p = base + y * row + x * 4, on = (x / 6) % 2 == 0
+                p[0] = on ? 255 : UInt8((f / 10) * 80); p[1] = on ? 255 : 40; p[2] = on ? 255 : 40; p[3] = 255
+            } }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: 10)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+    }
+
     func testPlannerStaysWideForSingleClicksAndSpeedsUpDeadTime() {
         let events = [
             TapeEvent(t: 1.0, kind: "click", x: 400, y: 100, source: "declared", label: "Ouvrir"),
@@ -495,7 +551,7 @@ final class ConnectorTests: XCTestCase {
         let list = try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, token: "secret-token-secret-token-secret-token")
         XCTAssertEqual(list.0, 200)
         let tools = ((try JSONSerialization.jsonObject(with: list.1) as! [String: Any])["result"] as! [String: Any])["tools"] as! [Any]
-        XCTAssertEqual(tools.count, 10)
+        XCTAssertEqual(tools.count, 11)
         let noToken = try await post(#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#, token: nil)
         XCTAssertEqual(noToken.0, 401)
         let badToken = try await post(#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#, token: "mauvais")
@@ -658,5 +714,22 @@ final class ConnectorTests: XCTestCase {
         XCTAssertNil(UpdateLogic.pickAsset([ReleaseAsset(name: "source.tar.gz", url: "x")]))
         XCTAssertEqual(UpdateLogic.parseSHA256(String(repeating: "AB", count: 32) + "  mTAPES.zip"), String(repeating: "ab", count: 32))
         XCTAssertNil(UpdateLogic.parseSHA256("pas un hash"))
+    }
+}
+
+/// Essai du montage (coupe, masque, planche-contact, capture simple) sur une vraie prise. Ignoré par défaut :
+/// `MTAPES_REAL=/chemin/copie.tape swift test --filter RealTakeTests` (toujours une copie : le montage enregistré est modifié).
+final class RealTakeTests: XCTestCase {
+    func testPlanPreviewAndPlainExportOnARealTake() async throws {
+        guard let path = ProcessInfo.processInfo.environment["MTAPES_REAL"] else { throw XCTSkip("MTAPES_REAL absent") }
+        let package = TapePackage(url: URL(fileURLWithPath: path))
+        let d = try package.readMeta().durationSeconds
+        let (spec, warnings) = try Montage.apply(package, preset: .release, ratio: nil, arguments: [
+            "cuts": [["from_s": d * 0.4, "to_s": d * 0.6]], "blurs": [["x": 0.05, "y": 0.02, "width": 0.4, "height": 0.1]]])
+        print("DURATION", d, Montage.describe(spec, duration: d)["film_duration_s"] ?? 0, warnings)
+        let sheet = try await ContactSheet.make(package, preset: nil, count: 6)
+        try sheet.jpeg.write(to: package.url.deletingLastPathComponent().appendingPathComponent("real.jpg"))
+        let out = try await Exporter.export(package, destination: .plain)
+        print("DURATION plain", out.durationSeconds, out.megabytes)
     }
 }

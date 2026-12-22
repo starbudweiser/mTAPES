@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // Tout ce qu'elle envoie est validé et borné ici : une IA qui se trompe ne peut produire ni film cassé ni coupe hors de la prise.
 
 public enum Montage {
-    public static let maxZooms = 40, maxSpeeds = 40, maxCaptions = 60, maxEventsInSummary = 200
+    public static let maxZooms = 40, maxSpeeds = 40, maxCaptions = 60, maxCuts = 30, maxBlurs = 30, maxEventsInSummary = 200
 
     static func r2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
 
@@ -56,6 +56,8 @@ public enum Montage {
             "zooms": spec.zooms.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "scale": r2($0.scale), "x": r2($0.fx), "y": r2($0.fy), "by": $0.source] },
             "sped_up": spec.speeds.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "factor": r2($0.factor)] },
             "captions": spec.captions.map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "text": $0.text] },
+            "cuts": (spec.cuts ?? []).map { ["from_s": r2($0.t0), "to_s": r2($0.t1)] },
+            "blurs": (spec.blurs ?? []).map { ["from_s": r2($0.t0), "to_s": r2($0.t1), "x": r2($0.x), "y": r2($0.y), "width": r2($0.width), "height": r2($0.height)] },
         ]
     }
 
@@ -117,6 +119,28 @@ public enum Montage {
             }
             spec.captions.sort { $0.t0 < $1.t0 }
         }
+        if let cs = arguments["cuts"] as? [[String: Any]] {
+            let asked = cs.prefix(maxCuts).compactMap { c in span(c, "cut", minLength: 0.2).map { FinishingSpec.Cut(t0: $0.0, t1: $0.1) } }
+            let kept = FinishingSpec.normalized(asked, sourceDuration: duration)
+            let removed = { (list: [FinishingSpec.Cut]) in list.reduce(0) { $0 + $1.t1 - $1.t0 } }
+            if removed(kept) < removed(asked) - 0.01 { warnings.append("cuts: overlapping ranges were merged, and nothing that would leave less than 1 s of film is removed.") }
+            spec.cuts = kept.isEmpty ? nil : kept
+        }
+        if let bs = arguments["blurs"] as? [[String: Any]] {
+            var list: [FinishingSpec.Blur] = []
+            for b in bs.prefix(maxBlurs) {
+                guard let x = num(b, "x"), let y = num(b, "y"), let w = num(b, "width"), let h = num(b, "height") else { warnings.append("blur: x, y, width and height are required, item dropped."); continue }
+                let x0 = min(1, max(0, x)), y0 = min(1, max(0, y)), x1 = min(1, max(0, x + w)), y1 = min(1, max(0, y + h))
+                guard x1 - x0 >= 0.005, y1 - y0 >= 0.005 else { warnings.append("blur: rectangle too small or outside the image, item dropped."); continue }
+                var times = b
+                if times["from_s"] == nil { times["from_s"] = 0 }            // sans durée : toute la prise, le choix sûr
+                if times["to_s"] == nil { times["to_s"] = duration }
+                guard let (t0, t1) = span(times, "blur", minLength: 0.1) else { continue }
+                list.append(.init(t0: t0, t1: t1, x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+            }
+            if bs.count > maxBlurs { warnings.append("blurs: only the first \(maxBlurs) kept.") }
+            spec.blurs = list.isEmpty ? nil : list
+        }
         if let cur = arguments["cursor"] as? [String: Any], !cur.isEmpty {
             spec.cursor = CursorDefaults.effective(spec.cursor)                  // l'IA retouche le pointeur de l'utilisateur ; il est dès lors propre à cette prise
             spec.cursor.style = spec.cursor.styleValue.rawValue
@@ -167,11 +191,16 @@ public enum Montage {
     public static let guide = """
     You are editing a screen demo recorded by mTAPES. Goal: a short, clear film where the viewer always sees what matters.
     1. Call tapes_summary (add frames=4 if you need to see the screen). Read the marks: each click/type/chapter has a time, a position (0-1) and your label.
-    2. Camera: stay WIDE by default. Zoom only when the text would be too small to read and several actions happen in the same place. One zoom per phase, not per click: scale 1.25-1.6, held 5-15 s. The camera glides from one zoom to the next without going back wide. Too much camera motion makes viewers sick: limits (4 s minimum on film, 7 moves per minute, 60 % of the film zoomed, scale 1.8) are enforced and reported in warnings. The close-up must contain the result as well as the click (a dialog that opens elsewhere must not be cropped). If unsure, no zoom. Readability is won at recording time: film a window about 1200-1500 points wide rather than zooming into a huge one.
-    3. Dead time: speed up every stretch with no action for more than 2 s (factor 3-8), keeping 0.5-1 s of normal speed on both sides. Never speed up a result the viewer must read (a finished export, a dialog).
-    4. Captions: 2-6 words, imperative or noun phrase ("Choose a folder", "Export as GIF"), one per step, shown 1.5-2.5 s from the action. Reuse your own mark labels; do not invent features that are not on screen.
-    5. Length: aim for 15-45 s for a README GIF, 30-90 s for a release film, under 45 s for a short. Cut tempo, not content.
-    6. If the summary lists audio, the sound is kept only at normal speed: do not speed up a spoken part.
-    7. Call tapes_apply_plan with zooms, speeds, captions (times in seconds of the RAW take). Read its warnings and film_duration_s, fix anything odd, then tapes_export.
+    2. Opening: the first 3 seconds should already show what the demo is about, ideally the result, with a caption naming it. Cut the setup.
+    3. Camera: stay WIDE by default. Zoom only when the text would be too small to read and several actions happen in the same place. One zoom per phase, not per click: scale 1.25-1.6, held 5-15 s. The camera glides from one zoom to the next without going back wide. Too much camera motion makes viewers sick: limits (4 s minimum on film, 7 moves per minute, 60 % of the film zoomed, scale 1.8) are enforced and reported in warnings. The close-up must contain the result as well as the click (a dialog that opens elsewhere must not be cropped). If unsure, no zoom. Readability is won at recording time: film a window about 1200-1500 points wide rather than zooming into a huge one.
+    4. Cuts: remove fumbles, wrong turns and waits that show nothing (cuts). Never shorter than 0.5 s, it reads as a glitch.
+    5. Dead time: speed up every other stretch with no action for more than 2 s (factor 3-8), keeping 0.5-1 s of normal speed on both sides. Never speed up a result the viewer must read (a finished export, a dialog).
+    6. Privacy: hide every email address, token, key, personal name or private path visible on screen (blurs). Without from_s and to_s the mask covers the whole take.
+    7. Captions: 6 words at most, imperative or noun phrase ("Choose a folder", "Export as GIF"), one per step, shown 1.5-2.5 s from the action. Reuse your own mark labels; do not invent features that are not on screen.
+    8. Ending: hold the final result at least 2 s at normal speed.
+    9. Length: aim for 15-45 s for a README GIF, 30-90 s for a release film, under 45 s for a short. Cut tempo, not content.
+    10. If the summary lists audio, the sound is kept only at normal speed: do not speed up a spoken part.
+    11. Call tapes_apply_plan with zooms, speeds, captions, cuts, blurs (times in seconds of the RAW take). Read its warnings and film_duration_s.
+    12. Call tapes_preview and LOOK at the contact sheet: each caption true and readable, each close-up on what changes, no private data visible. Use times= around a doubtful moment. Fix with tapes_apply_plan and look again, then tapes_export.
     """
 }
