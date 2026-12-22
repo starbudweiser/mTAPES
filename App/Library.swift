@@ -466,7 +466,7 @@ private struct BlurBox: View {
                                 let n = Self.rect(v.startLocation, v.location, in: g.size); drawing = nil
                                 guard n.width >= 0.01, n.height >= 0.01 else { return }
                                 // Le tracé se resserre sur le texte qu'il contient ; sans texte, il est gardé tel quel.
-                                let lines = image.map { TextFinder.boxes(in: $0, region: n) } ?? []
+                                let lines = TextFinder.boxes(in: image, region: n)
                                 set((lines.isEmpty ? [n] : lines).map { r in
                                     var b = blur; b.x = r.minX; b.y = r.minY; b.width = r.width; b.height = r.height; return b })
                             })
