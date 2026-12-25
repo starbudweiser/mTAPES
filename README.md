@@ -8,7 +8,7 @@ A native macOS screen recorder that edits your demos for you, and that any AI ca
 
 mTAPES is made by Starbudweiser & Claude Code (Anthropic). Part of the **DESKTOP MAC TOOLKIT**. MIT License, © 2026 Starbudweiser. Provided as is, without warranty. "About mTAPES" is in the app menu.
 
-![The mTAPES library with a take selected, showing its details, export buttons and the editing panel with automatic zooms.](docs/screenshot.png)
+![The mTAPES library with a take selected, showing its details, export buttons and the editing panel with zooms, speed-ups and cuts.](docs/screenshot.png)
 
 ## Status
 
@@ -17,7 +17,7 @@ mTAPES is made by Starbudweiser & Claude Code (Anthropic). Part of the **DESKTOP
 - **Record**: a screen, a window (even covered, even moved while recording), an application or a zone drawn on screen (shortcut ⌥⌘R). **Simple capture** switch: on stop you get a single video file straight away, no editing; saves a `.tape` take in `~/Movies/mTAPES`. A take stops cleanly when the Mac sleeps, the screen locks or the screen resolution changes.
 - **Sound**: the Mac's sound and/or the microphone, recorded as separate tracks; kept at normal speed in the film (sped-up parts are muted, so a voice is never distorted), with a gain per track.
 - **Colour**: sRGB (default, right for the web and GIFs) or Display P3 end to end (capture, take, render, MP4 tags). HDR screens are filmed in SDR on purpose.
-- **Finish**: automatic zooms, sped-up dead time, captions, smoothed cursor, frame and background; exports GIF (README), MP4 1080p (release) and vertical MP4 (short).
+- **Finish**: automatic zooms, sped-up dead time, captions, smoothed cursor, frame and background; exports GIF (README), MP4 1080p (release) and vertical MP4 (short). The GIF is lighter when `ffmpeg` is installed (Homebrew); without it the file is heavier and its size is not guaranteed.
 - **Edit**: take library, hand-editing of zooms, speeds, cuts, blur masks and captions with a live preview; the raw video is never modified.
 - **AI**: MCP server (11 tools) so any AI can record, announce its actions and edit the take itself.
 - **Two modes** (Simple / Advanced) and a setup assistant; French, English, Spanish, Italian.
@@ -73,7 +73,7 @@ Un enregistreur d'écran macOS natif qui monte vos démos tout seul, et que n'im
 
 **À propos** : mTAPES est réalisé par Starbudweiser & Claude Code (Anthropic). Fait partie du **DESKTOP MAC TOOLKIT**. Licence MIT, © 2026 Starbudweiser. Fourni en l'état, sans garantie.
 
-**État** : version 1.3.1, appli de barre de menus (macOS 15+, Apple Silicon), signée, notarisée, avec mise à jour automatique (recherche quotidienne, jamais pendant une prise ou un export, réglable depuis « Rechercher les mises à jour… ») ; installation : télécharger le zip depuis la [page Releases](https://github.com/starbudweiser/mTAPES/releases/latest), le décompresser et glisser mTAPES.app dans Applications. Enregistrement d'un écran, d'une fenêtre, d'une appli ou d'une zone ; finition automatique (zooms, temps morts accélérés, légendes, curseur, cadre) ; exports GIF, MP4 1080p et vertical ; bibliothèque et retouche à la main avec aperçu (zooms, vitesses, coupes, masques flous ou opaques, légendes) ; planche-contact du film pour que l'IA vérifie son montage ; serveur MCP (11 outils) pour qu'une IA enregistre et monte ; modes Simple et Avancé ; 4 langues. Son (son du Mac, micro) en pistes à part, couleurs sRGB ou Display P3. **Pas encore** : vidéo HDR (les écrans sont filmés en SDR), moteur de montage local sans IA. Maquettes : [`maquettes/index.html`](maquettes/index.html) ; plan : [`ARCHITECTURE.md`](ARCHITECTURE.md). Chiffres mesurés : [`bench/RESULTS.md`](bench/RESULTS.md).
+**État** : version 1.3.1, appli de barre de menus (macOS 15+, Apple Silicon), signée, notarisée, avec mise à jour automatique (recherche quotidienne, jamais pendant une prise ou un export, réglable depuis « Rechercher les mises à jour… ») ; installation : télécharger le zip depuis la [page Releases](https://github.com/starbudweiser/mTAPES/releases/latest), le décompresser et glisser mTAPES.app dans Applications. Enregistrement d'un écran, d'une fenêtre, d'une appli ou d'une zone ; finition automatique (zooms, temps morts accélérés, légendes, curseur, cadre) ; exports GIF (plus léger si `ffmpeg` est installé ; sans lui, poids non garanti), MP4 1080p et vertical ; bibliothèque et retouche à la main avec aperçu (zooms, vitesses, coupes, masques flous ou opaques, légendes) ; planche-contact du film pour que l'IA vérifie son montage ; serveur MCP (11 outils) pour qu'une IA enregistre et monte ; modes Simple et Avancé ; 4 langues. Son (son du Mac, micro) en pistes à part, couleurs sRGB ou Display P3. **Pas encore** : vidéo HDR (les écrans sont filmés en SDR), moteur de montage local sans IA. Maquettes : [`maquettes/index.html`](maquettes/index.html) ; plan : [`ARCHITECTURE.md`](ARCHITECTURE.md). Chiffres mesurés : [`bench/RESULTS.md`](bench/RESULTS.md).
 
 ## Support / Soutenir
 

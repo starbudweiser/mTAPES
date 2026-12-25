@@ -169,8 +169,8 @@ struct SetupView: View {
 
     private func finish(apply: Bool) {
         if apply {
-            model.mode = choice == "simple" ? .simple : .advanced
-            model.mcpEnabled = withAI                     // choix explicite de l'utilisateur ; chaque IA devra encore être autorisée par son nom
+            model.mode = choice == "advanced" ? .advanced : .simple          // « Les deux » : on commence simple
+            model.mcpEnabled = choice == "advanced"       // l'IA n'est activée que sur ce choix explicite ; chaque IA devra encore être autorisée par son nom
         }
         model.setupDone = true
         onClose()

@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func render(to path: String, args: [String]) {
         func opt(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        RemoteControl.shared.offline = true
         let model = AppModel()
         switch opt("--state") ?? "idle" {
         case "recording": model.phase = .recording; model.elapsed = 42
@@ -269,7 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? png.write(to: URL(fileURLWithPath: path)); print("RENDER OK \(path)")
             }
             model.mcpEnabled = oldMCP; model.mcpHTTPEnabled = oldHTTP
-            UserDefaults.standard.set(["essai"], forKey: "mcpApprovedClients")
             exit(0)
         }
         let view = SimpleView(model: model)

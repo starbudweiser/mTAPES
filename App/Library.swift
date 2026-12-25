@@ -85,6 +85,7 @@ struct LibraryView: View {
         }
         .frame(minWidth: 760, minHeight: 460)
         .onAppear { if preview == nil { store.reload() } }
+        .onChange(of: model.phase) { _, phase in if case .done = phase, preview == nil { store.reload() } }   // prise finie fenêtre ouverte
     }
 
     private var topBar: some View {
@@ -175,10 +176,11 @@ struct LibraryView: View {
                 ForEach(item.exports, id: \.name) { e in
                     Text("\(e.name) · \(AppModel.megabytes(e.bytes))").socle(Socle.T.mono).foregroundStyle(Socle.C.accentText)
                 }
-                HStack(spacing: Socle.M.space2) {
-                    ForEach(Destination.allCases, id: \.self) { d in
-                        Button(L.t("lib.export." + d.rawValue)) { export(item, d) }
-                            .buttonStyle(SocleButtonStyle(d == .plain ? .success : .primary, height: 30)).fixedSize().disabled(busy.contains(item.id) || item.state != "complete")
+                ViewThatFits(in: .horizontal) {                       // une ligne si elle tient, sinon deux : rien n'est coupé
+                    HStack(spacing: Socle.M.space2) { ForEach(Destination.allCases, id: \.self) { exportButton(item, $0) } }
+                    VStack(alignment: .leading, spacing: Socle.M.space2) {
+                        HStack(spacing: Socle.M.space2) { ForEach(Array(Destination.allCases.prefix(2)), id: \.self) { exportButton(item, $0) } }
+                        HStack(spacing: Socle.M.space2) { ForEach(Array(Destination.allCases.dropFirst(2)), id: \.self) { exportButton(item, $0) } }
                     }
                 }
                 if busy.contains(item.id) { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L.t("lib.exporting")).socle(Socle.T.meta).foregroundStyle(Socle.C.textMuted) } }
@@ -188,6 +190,11 @@ struct LibraryView: View {
             .padding(.horizontal, Socle.M.space4)
             .padding(.vertical, Socle.M.space5)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func exportButton(_ item: LibraryItem, _ d: Destination) -> some View {
+        Button(L.t("lib.export." + d.rawValue)) { export(item, d) }
+            .buttonStyle(SocleButtonStyle(d == .plain ? .success : .primary, height: 30)).fixedSize().disabled(busy.contains(item.id) || item.state != "complete")
     }
 
     private func fact(_ k: String, _ v: String) -> some View {

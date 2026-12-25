@@ -397,6 +397,10 @@ final class FinishingTests: XCTestCase {
         let (spec, w) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["cursor": ["style": "hand", "color": "#00FF00", "click": "spark", "halo": true]])
         XCTAssertTrue(w.isEmpty); XCTAssertEqual(spec.cursor.styleValue, .hand); XCTAssertEqual(spec.cursor.clickValue, .spark); XCTAssertEqual(spec.cursor.rgb, [0, 1, 0])
         XCTAssertEqual(try Finisher.plan(pkg, preset: .short).cursor, spec.cursor)
+        var muted = spec; muted.audio = .init(enabled: false)
+        try Finisher.save(muted, to: pkg)
+        XCTAssertEqual(try Finisher.plan(pkg, preset: .short).audio, muted.audio)          // son coupé : il ne revient pas
+        XCTAssertEqual(try Finisher.plainSpec(pkg).audio, muted.audio)
         let (bad, warnings) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["cursor": ["style": "licorne", "color": "vert", "click": "boum"]])
         XCTAssertEqual(bad.cursor, spec.cursor); XCTAssertEqual(warnings.count, 3)
         let (plain, _) = try Montage.apply(pkg, preset: .release, ratio: nil, arguments: ["captions": [] as [[String: Any]]])

@@ -323,7 +323,7 @@ public enum Finisher {
         // Un pointeur choisi pour cette prise est gardé ; sinon rien n'est figé : celui de toutes les prises s'applique au rendu (CursorDefaults.effective).
         let saved = (try? Data(contentsOf: package.finishingURL)).flatMap { try? JSONDecoder().decode(FinishingSpec.self, from: $0) }?.cursor
         if let saved, saved.style != nil { spec.cursor = saved }
-        // Coupes et masques sont des décisions de l'utilisateur ou de l'IA : recalculer le montage ne les efface jamais.
+        // Coupes, masques et son sont des décisions de l'utilisateur ou de l'IA : recalculer le montage ne les efface jamais.
         keepEdits(&spec, from: package)
         return spec
     }
@@ -331,7 +331,7 @@ public enum Finisher {
     /// Montage enregistré, au format d'une autre destination. Passer de l'horizontal au vertical (ou l'inverse) refait les plans de caméra automatiques ; ceux de l'IA ou à la main restent.
     static func keepEdits(_ spec: inout FinishingSpec, from package: TapePackage) {
         guard let saved = (try? Data(contentsOf: package.finishingURL)).flatMap({ try? JSONDecoder().decode(FinishingSpec.self, from: $0) }) else { return }
-        spec.cuts = saved.cuts; spec.blurs = saved.blurs
+        spec.cuts = saved.cuts; spec.blurs = saved.blurs; spec.audio = saved.audio
     }
 
     static func reframed(_ saved: FinishingSpec, for preset: FinishingPreset, package: TapePackage) -> FinishingSpec {

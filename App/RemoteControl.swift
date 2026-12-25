@@ -13,6 +13,8 @@ struct ControlError: Error, CustomStringConvertible {
 final class RemoteControl {
     static let shared = RemoteControl()
     private var server: ControlServer?
+    /// Rendu d'essai : aucun serveur n'est ouvert ni fermé (le socket appartient à l'appli qui tourne).
+    var offline = false
     private var httpServer: MCPHTTPServer?
     var httpPort: UInt16 { MCPHTTPPaths.port(dev: isDev) }
     var httpURL: String { "http://127.0.0.1:\(httpPort)/mcp" }
@@ -20,6 +22,7 @@ final class RemoteControl {
 
     /// Serveur HTTP local : mêmes outils, mêmes accords par client, jeton obligatoire.
     func applyHTTP(enabled: Bool) {
+        guard !offline else { return }
         if enabled {
             guard httpServer == nil, let token = try? MCPHTTPPaths.loadOrCreateToken(dev: isDev) else { return }
             let core = MCPCore { method, params in await RemoteControl.shared.handle(ControlRequest(id: 1, method: method, params: params)) }
@@ -34,6 +37,7 @@ final class RemoteControl {
     private var isDev: Bool { Bundle.main.bundleIdentifier?.hasSuffix(".dev") ?? false }
 
     func apply(enabled: Bool) {
+        guard !offline else { return }
         if enabled {
             guard server == nil else { return }
             let s = ControlServer(path: ControlPaths.socketPath(dev: isDev)) { request in
